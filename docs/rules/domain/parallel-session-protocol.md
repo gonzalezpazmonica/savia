@@ -39,10 +39,13 @@ anti-conflicto. El hook `session-init.sh` lo hace automáticamente cuando
 
 ## Coordinación cuando dos sesiones quieren la misma rama
 
-`claim` devuelve exit 0 (rama libre) o exit 1 + WARNING (rama ocupada).
+`claim` comprueba y reserva en un solo paso bajo cerrojo: exit 0 (la rama queda
+reservada para la sesión) o exit 1 (WARNING de rama ocupada, o cerrojo no
+obtenido en 20 s). No hace falta `register` previo. Si varias sesiones activas
+declaran la misma rama, manda la que empezó antes.
 
 ```
-Session A: claim --branch feature/X --session A  → exit 0  (A registrada)
+Session A: claim --branch feature/X --session A  → exit 0  (A reserva)
 Session B: claim --branch feature/X --session B  → exit 1  WARNING: branch 'feature/X' is already claimed by session 'A'
 ```
 
@@ -77,15 +80,16 @@ Campos del JSONL:
 - `worktree` — path del worktree (opcional)
 - `started_at` — ISO-8601 UTC de inicio
 - `heartbeat_at` — ISO-8601 UTC del último heartbeat
-- `status` — `active` | `released`
+- `status` — `active` | `released` | `expired` (reserva tomada por otra sesión)
 
 Sesiones con `heartbeat_at` >10 min se consideran stale y `list` no las muestra.
 `gc` las elimina del fichero.
 
 ## Cómo hacer release al terminar
 
-El hook `session-end-snapshot.sh` llama a `release` y `gc` automáticamente si
-`SAVIA_SESSION_ID` está set. Para sesiones manuales:
+Ningún hook libera hoy la reserva al terminar: sin `release`, caduca a los
+10 minutos sin heartbeat. Una reserva caducada que otra sesión toma queda como
+`expired` y un heartbeat posterior no la recupera.
 
 ```bash
 bash scripts/session-registry.sh release --session "$SESSION_ID"
@@ -98,11 +102,13 @@ Puedes forzar la limpieza de sesiones stale sin conocer el session_id:
 bash scripts/session-registry.sh gc
 ```
 
-`gc` elimina entradas con heartbeat >10 min y entradas con status=released.
+`gc` elimina entradas con heartbeat >10 min y entradas `released` o `expired`.
 
 ## Notas de implementación
 
 - `~/.savia/active-sessions.jsonl` es local, nunca commiteado (gitignored).
-- `flock` protege todas las escrituras — seguro para escrituras concurrentes.
-- Dependencia `jq` es opcional; fallback a `python3` disponible siempre.
+- `flock` cubre lectura y escritura de cada comando que modifica el fichero; el
+  reemplazo es atómico (`session-registry-rewrite.py`).
+- `python3` es necesario para `claim`, `release`, `heartbeat` y `gc`; `jq` es opcional.
+- El registro es cooperativo: no frena a quien no llama a `claim`.
 - El lock file es `~/.savia/active-sessions.lock`.

@@ -8,6 +8,8 @@ SAVIA_DIR="${HOME}/.savia"
 SESSIONS_FILE="${SAVIA_DIR}/active-sessions.jsonl"
 LOCK_FILE="${SAVIA_DIR}/active-sessions.lock"
 STALE_SECONDS=600  # 10 minutes
+LOCK_WAIT_SECONDS=20  # the lock covers read and write: leave room on a loaded host
+REWRITE="$(dirname "${BASH_SOURCE[0]}")/session-registry-rewrite.py"
 
 # ── Ensure ~/.savia/ exists ───────────────────────────────────────────────────
 mkdir -p "$SAVIA_DIR"
@@ -69,23 +71,19 @@ print(int(dt.timestamp()))
 " "$iso" 2>/dev/null || echo 0
 }
 
-# ── Low-level JSONL write with flock ─────────────────────────────────────────
-_locked_write() {
-  # $1 = temp file with new JSONL content to replace the file with
-  local tmpfile="$1"
+# ── Lock ─────────────────────────────────────────────────────────────────────
+# SE-392 S5: every command that writes reads and writes under this one lock, so a
+# claim cannot be granted twice nor be lost by a concurrent rewrite.
+_with_lock() {
   (
-    flock -w 5 200 || { echo "ERROR: flock timeout" >&2; exit 1; }
-    cat "$tmpfile" > "$SESSIONS_FILE" 2>/dev/null || true
+    flock -w "$LOCK_WAIT_SECONDS" 200 || { echo "ERROR: flock timeout" >&2; exit 1; }
+    "$@"
   ) 200>"$LOCK_FILE"
 }
 
-_locked_append() {
-  # $1 = single JSON line to append
-  local line="$1"
-  (
-    flock -w 5 200 || { echo "ERROR: flock timeout" >&2; exit 1; }
-    printf '%s\n' "$line" >> "$SESSIONS_FILE"
-  ) 200>"$LOCK_FILE"
+# One python3 pass per command: a jq per line held the lock past its own timeout.
+_rewrite() {  # $1 = claim|release|heartbeat|gc  $2 = session  $3 = branch
+  python3 -I -S "$REWRITE" "$SESSIONS_FILE" "$STALE_SECONDS" "$1" "${2:-}" "${3:-}"
 }
 
 # ── Subcommand: register ──────────────────────────────────────────────────────
@@ -106,11 +104,6 @@ cmd_register() {
     echo "ERROR: --session <id> required" >&2; exit 1
   fi
 
-  local now; now=$(_now_iso)
-
-  # SE-230: focal_state_path field
-  local focal_state_path="${HOME}/.savia/focal-state/${nido}.json"
-
   # Idempotency: if session_id already exists with status=active, update heartbeat
   if [[ -f "$SESSIONS_FILE" ]]; then
     local existing
@@ -125,6 +118,17 @@ cmd_register() {
       fi
     fi
   fi
+
+  _append_entry "$session_id" "$nido" "$branch" "$task" "$worktree"
+}
+
+# Caller holds the lock.
+_append_entry() {
+  local session_id="$1" nido="$2" branch="$3" task="$4" worktree="$5"
+  local now; now=$(_now_iso)
+
+  # SE-230: focal_state_path field
+  local focal_state_path="${HOME}/.savia/focal-state/${nido}.json"
 
   # Build JSON line (tab-separated k=v for python fallback)
   if command -v jq >/dev/null 2>&1; then
@@ -159,7 +163,7 @@ print(json.dumps(d))
 " "$session_id" "$nido" "$branch" "$task" "$worktree" "$now" "$focal_state_path")
   fi
 
-  _locked_append "$entry"
+  printf '%s\n' "$entry" >> "$SESSIONS_FILE"
 }
 
 # ── Subcommand: list ──────────────────────────────────────────────────────────
@@ -203,6 +207,7 @@ cmd_list() {
 }
 
 # ── Subcommand: claim ─────────────────────────────────────────────────────────
+# Runs under the lock: the check and the reservation are one step (SE-392 AC4).
 cmd_claim() {
   local branch="" session_id=""
   while [[ $# -gt 0 ]]; do
@@ -217,35 +222,13 @@ cmd_claim() {
     echo "ERROR: --branch and --session required" >&2; exit 1
   fi
 
-  if [[ ! -f "$SESSIONS_FILE" ]]; then
-    return 0  # No sessions file — branch is free
-  fi
-
-  local now_epoch; now_epoch=$(_now_epoch)
-
-  while IFS= read -r line; do
-    [[ -z "$line" ]] && continue
-    local status b sid hb_iso hb_epoch age
-    status=$(_json_get "$line" status)
-    [[ "$status" != "active" ]] && continue
-
-    b=$(_json_get "$line" branch)
-    [[ "$b" != "$branch" ]] && continue
-
-    hb_iso=$(_json_get "$line" heartbeat_at)
-    hb_epoch=$(_iso_to_epoch "$hb_iso")
-    age=$(( now_epoch - hb_epoch ))
-    [[ "$age" -ge "$STALE_SECONDS" ]] && continue
-
-    sid=$(_json_get "$line" session_id)
-    # Same session claiming its own branch — OK
-    [[ "$sid" == "$session_id" ]] && continue
-
-    echo "WARNING: branch '$branch' is already claimed by session '$sid'" >&2
-    exit 1
-  done < "$SESSIONS_FILE"
-
-  return 0
+  local rc=0
+  _rewrite claim "$session_id" "$branch" || rc=$?
+  case "$rc" in
+    0)  return 0 ;;
+    10) _append_entry "$session_id" "" "$branch" "" "" ;;  # free: reserve it
+    *)  exit 1 ;;
+  esac
 }
 
 # ── Subcommand: release ───────────────────────────────────────────────────────
@@ -263,33 +246,7 @@ cmd_release() {
   fi
 
   if [[ ! -f "$SESSIONS_FILE" ]]; then return 0; fi
-
-  local tmpfile; tmpfile=$(mktemp)
-  local now; now=$(_now_iso)
-
-  while IFS= read -r line; do
-    [[ -z "$line" ]] && continue
-    local sid
-    sid=$(_json_get "$line" session_id)
-    if [[ "$sid" == "$session_id" ]]; then
-      if command -v jq >/dev/null 2>&1; then
-        printf '%s\n' "$(printf '%s' "$line" | jq -c --arg now "$now" '.status="released" | .heartbeat_at=$now')" >> "$tmpfile"
-      else
-        python3 -c "
-import sys, json
-d = json.loads(sys.argv[1])
-d['status'] = 'released'
-d['heartbeat_at'] = sys.argv[2]
-print(json.dumps(d))
-" "$line" "$now" >> "$tmpfile"
-      fi
-    else
-      printf '%s\n' "$line" >> "$tmpfile"
-    fi
-  done < "$SESSIONS_FILE"
-
-  _locked_write "$tmpfile"
-  rm -f "$tmpfile"
+  _rewrite release "$session_id"
 }
 
 # ── Subcommand: heartbeat ─────────────────────────────────────────────────────
@@ -307,62 +264,13 @@ cmd_heartbeat() {
   fi
 
   if [[ ! -f "$SESSIONS_FILE" ]]; then return 0; fi
-
-  local tmpfile; tmpfile=$(mktemp)
-  local now; now=$(_now_iso)
-
-  while IFS= read -r line; do
-    [[ -z "$line" ]] && continue
-    local sid
-    sid=$(_json_get "$line" session_id)
-    if [[ "$sid" == "$session_id" ]]; then
-      if command -v jq >/dev/null 2>&1; then
-        printf '%s\n' "$(printf '%s' "$line" | jq -c --arg now "$now" '.heartbeat_at=$now')" >> "$tmpfile"
-      else
-        python3 -c "
-import sys, json
-d = json.loads(sys.argv[1])
-d['heartbeat_at'] = sys.argv[2]
-print(json.dumps(d))
-" "$line" "$now" >> "$tmpfile"
-      fi
-    else
-      printf '%s\n' "$line" >> "$tmpfile"
-    fi
-  done < "$SESSIONS_FILE"
-
-  _locked_write "$tmpfile"
-  rm -f "$tmpfile"
+  _rewrite heartbeat "$session_id"
 }
 
 # ── Subcommand: gc ────────────────────────────────────────────────────────────
 cmd_gc() {
   if [[ ! -f "$SESSIONS_FILE" ]]; then return 0; fi
-
-  local now_epoch; now_epoch=$(_now_epoch)
-  local tmpfile; tmpfile=$(mktemp)
-
-  while IFS= read -r line; do
-    [[ -z "$line" ]] && continue
-    local status hb_iso hb_epoch age
-    status=$(_json_get "$line" status)
-
-    # Drop released entries
-    if [[ "$status" == "released" ]]; then continue; fi
-
-    # Drop stale active entries
-    if [[ "$status" == "active" ]]; then
-      hb_iso=$(_json_get "$line" heartbeat_at)
-      hb_epoch=$(_iso_to_epoch "$hb_iso")
-      age=$(( now_epoch - hb_epoch ))
-      if [[ "$age" -ge "$STALE_SECONDS" ]]; then continue; fi
-    fi
-
-    printf '%s\n' "$line" >> "$tmpfile"
-  done < "$SESSIONS_FILE"
-
-  _locked_write "$tmpfile"
-  rm -f "$tmpfile"
+  _rewrite gc
 }
 
 # ── Dispatch ──────────────────────────────────────────────────────────────────
@@ -370,12 +278,12 @@ COMMAND="${1:-}"
 shift || true
 
 case "$COMMAND" in
-  register)  cmd_register "$@" ;;
+  register)  _with_lock cmd_register "$@" ;;
   list)      cmd_list "$@" ;;
-  claim)     cmd_claim "$@" ;;
-  release)   cmd_release "$@" ;;
-  heartbeat) cmd_heartbeat "$@" ;;
-  gc)        cmd_gc "$@" ;;
+  claim)     _with_lock cmd_claim "$@" ;;
+  release)   _with_lock cmd_release "$@" ;;
+  heartbeat) _with_lock cmd_heartbeat "$@" ;;
+  gc)        _with_lock cmd_gc "$@" ;;
   *)
     echo "Usage: session-registry.sh <register|list|claim|release|heartbeat|gc> [options]" >&2
     exit 1

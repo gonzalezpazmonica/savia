@@ -213,3 +213,4 @@ Integrada en main no significa graduada; delivery no sustituye completion y revi
 - SE-557 [APPROVED] Coste por cadena con procedencia: recibo mínimo y experimento prerregistrado de modelos — evidencia: docs/propuestas/SE-557-coste-por-cadena-con-procedencia.md
 - SE-559 [APPROVED] Detección de Pulse medida y fallos de parada probados — evidencia: docs/propuestas/SE-559-deteccion-de-pulse-medida-y-fallos-de-parada-probados.md
 - SE-560 [APPROVED] Golden set de revisoras: hallazgos P0/P1 congelados como casos y un harness que mide cada cambio de modelo o de prompt — evidencia: docs/propuestas/SE-560-golden-set-de-revisoras.md
+- SE-576 [APPROVED] Cortex como memoria de Savia — evidencia: docs/specs/SE-576-cortex-memoria-de-savia.spec.md

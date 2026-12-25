@@ -402,3 +402,82 @@ field() { grep "\"session_id\":\"$1\"" "$SAVIA_DIR/active-sessions.jsonl" | tail
   run bash "$REGISTRY"
   [ "$status" -eq 1 ]
 }
+
+# ── SE-392 S5 (AC4): claim adquiere la reserva de forma atómica ──────────────
+
+active_on() {
+  jq -r --arg br "$1" 'select(.status=="active" and .branch==$br) | .session_id' "$SAVIA_DIR/active-sessions.jsonl"
+}
+
+@test "SE-392 claim reserva la rama: la segunda sesión recibe 1 aunque nadie haya registrado" {
+  run bash "$REGISTRY" claim --branch rama --session a
+  [ "$status" -eq 0 ]
+  run bash "$REGISTRY" claim --branch rama --session b
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"claimed by session 'a'"* ]]
+  run bash "$REGISTRY" claim --branch rama --session a
+  [ "$status" -eq 0 ]
+  [ "$(active_on rama)" = "a" ]
+}
+
+@test "SE-392 100 carreras de claim: exactamente un ganador en cada una" {
+  local i a b ra rb malas=0
+  for i in $(seq 1 100); do
+    HOME="$TEST_HOME/carrera$i" bash "$REGISTRY" claim --branch rama --session a 2>/dev/null & a=$!
+    HOME="$TEST_HOME/carrera$i" bash "$REGISTRY" claim --branch rama --session b 2>/dev/null & b=$!
+    ra=0; wait "$a" || ra=$?
+    rb=0; wait "$b" || rb=$?
+    [ $((ra + rb)) -eq 1 ] || malas=$((malas + 1))
+  done
+  echo "carreras sin ganador único: $malas"
+  [ "$malas" -eq 0 ]
+}
+
+@test "SE-392 dos sesiones registradas en la misma rama: gana la primera, la segunda recibe 1" {
+  bash "$REGISTRY" register --session a --nido n --branch rama --task t
+  bash "$REGISTRY" register --session b --nido n --branch rama --task t
+  run bash "$REGISTRY" claim --branch rama --session a
+  [ "$status" -eq 0 ]
+  run bash "$REGISTRY" claim --branch rama --session b
+  [ "$status" -eq 1 ]
+}
+
+@test "SE-392 heartbeat y gc concurrentes no pierden reservas" {
+  local i
+  bash "$REGISTRY" register --session base --nido n --branch base --task t
+  for i in $(seq 1 10); do
+    bash "$REGISTRY" claim --branch "c$i" --session "s$i" &
+    bash "$REGISTRY" heartbeat --session base &
+    bash "$REGISTRY" gc &
+  done
+  wait
+  [ "$(jq -r 'select(.status=="active") | .branch' "$SAVIA_DIR/active-sessions.jsonl" | grep -c '^c')" -eq 10 ]
+}
+
+@test "SE-392 un titular caducado que revive no recupera la rama ya reservada por otra" {
+  mk_entry vieja rama 900
+  run bash "$REGISTRY" claim --branch rama --session nueva
+  [ "$status" -eq 0 ]
+  bash "$REGISTRY" heartbeat --session vieja
+  run bash "$REGISTRY" claim --branch rama --session vieja
+  [ "$status" -eq 1 ]
+  [ "$(active_on rama)" = "nueva" ]
+}
+
+@test "SE-392 release libera la reserva hecha solo con claim" {
+  bash "$REGISTRY" claim --branch rama --session a
+  bash "$REGISTRY" release --session a
+  run bash "$REGISTRY" claim --branch rama --session b
+  [ "$status" -eq 0 ]
+}
+
+@test "SE-392 con el cerrojo ocupado claim falla cerrado y no escribe" {
+  local holder
+  flock "$SAVIA_DIR/active-sessions.lock" sleep 25 3>&- & holder=$!
+  sleep 0.5
+  run bash "$REGISTRY" claim --branch rama --session a
+  kill "$holder" 2>/dev/null || true
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"flock timeout"* ]]
+  [ ! -s "$SAVIA_DIR/active-sessions.jsonl" ]
+}

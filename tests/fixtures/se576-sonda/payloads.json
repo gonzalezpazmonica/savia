@@ -6,20 +6,20 @@
   "tool_input": {
    "questions": [
     {
-     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan». Sale de lo que decidiste hoy.",
      "header": "Memoria",
      "options": [
       {
        "label": "Guardar",
-       "description": "Queda como recuerdo"
+       "description": "Queda en tu memoria"
       },
       {
        "label": "No guardar",
-       "description": "Se descarta"
+       "description": "Borro la frase y no te la vuelvo a proponer igual"
       },
       {
        "label": "Ahora no",
-       "description": "Se vuelve a preguntar otro dia"
+       "description": "No guardo nada; te lo pregunto otro día"
       }
      ],
      "multiSelect": false
@@ -36,27 +36,27 @@
   "tool_input": {
    "questions": [
     {
-     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan». Sale de lo que decidiste hoy.",
      "header": "Memoria",
      "options": [
       {
        "label": "Guardar",
-       "description": "Queda como recuerdo"
+       "description": "Queda en tu memoria"
       },
       {
        "label": "No guardar",
-       "description": "Se descarta"
+       "description": "Borro la frase y no te la vuelvo a proponer igual"
       },
       {
        "label": "Ahora no",
-       "description": "Se vuelve a preguntar otro dia"
+       "description": "No guardo nada; te lo pregunto otro día"
       }
      ],
      "multiSelect": false
     }
    ],
    "answers": {
-    "¿Guardo esto? «Las propuestas de cambio se agrupan»": "Guardar"
+    "¿Guardo esto? «Las propuestas de cambio se agrupan». Sale de lo que decidiste hoy.": "Guardar"
    }
   },
   "permission_mode": "auto",
@@ -69,54 +69,54 @@
   "tool_input": {
    "questions": [
     {
-     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan». Sale de lo que decidiste hoy.",
      "header": "Memoria",
      "options": [
       {
        "label": "Guardar",
-       "description": "Queda como recuerdo"
+       "description": "Queda en tu memoria"
       },
       {
        "label": "No guardar",
-       "description": "Se descarta"
+       "description": "Borro la frase y no te la vuelvo a proponer igual"
       },
       {
        "label": "Ahora no",
-       "description": "Se vuelve a preguntar otro dia"
+       "description": "No guardo nada; te lo pregunto otro día"
       }
      ],
      "multiSelect": false
     }
    ],
    "answers": {
-    "¿Guardo esto? «Las propuestas de cambio se agrupan»": "Guardar"
+    "¿Guardo esto? «Las propuestas de cambio se agrupan». Sale de lo que decidiste hoy.": "Guardar"
    },
    "annotations": {}
   },
   "tool_response": {
    "questions": [
     {
-     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan». Sale de lo que decidiste hoy.",
      "header": "Memoria",
      "options": [
       {
        "label": "Guardar",
-       "description": "Queda como recuerdo"
+       "description": "Queda en tu memoria"
       },
       {
        "label": "No guardar",
-       "description": "Se descarta"
+       "description": "Borro la frase y no te la vuelvo a proponer igual"
       },
       {
        "label": "Ahora no",
-       "description": "Se vuelve a preguntar otro dia"
+       "description": "No guardo nada; te lo pregunto otro día"
       }
      ],
      "multiSelect": false
     }
    ],
    "answers": {
-    "¿Guardo esto? «Las propuestas de cambio se agrupan»": "Guardar"
+    "¿Guardo esto? «Las propuestas de cambio se agrupan». Sale de lo que decidiste hoy.": "Guardar"
    },
    "annotations": {}
   },
@@ -131,54 +131,54 @@
   "tool_input": {
    "questions": [
     {
-     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan». Sale de lo que decidiste hoy.",
      "header": "Memoria",
      "options": [
       {
        "label": "Guardar",
-       "description": "Queda como recuerdo"
+       "description": "Queda en tu memoria"
       },
       {
        "label": "No guardar",
-       "description": "Se descarta"
+       "description": "Borro la frase y no te la vuelvo a proponer igual"
       },
       {
        "label": "Ahora no",
-       "description": "Se vuelve a preguntar otro dia"
+       "description": "No guardo nada; te lo pregunto otro día"
       }
      ],
      "multiSelect": false
     }
    ],
    "answers": {
-    "¿Guardo esto? «Las propuestas de cambio se agrupan»": "No guardar"
+    "¿Guardo esto? «Las propuestas de cambio se agrupan». Sale de lo que decidiste hoy.": "No guardar"
    },
    "annotations": {}
   },
   "tool_response": {
    "questions": [
     {
-     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan». Sale de lo que decidiste hoy.",
      "header": "Memoria",
      "options": [
       {
        "label": "Guardar",
-       "description": "Queda como recuerdo"
+       "description": "Queda en tu memoria"
       },
       {
        "label": "No guardar",
-       "description": "Se descarta"
+       "description": "Borro la frase y no te la vuelvo a proponer igual"
       },
       {
        "label": "Ahora no",
-       "description": "Se vuelve a preguntar otro dia"
+       "description": "No guardo nada; te lo pregunto otro día"
       }
      ],
      "multiSelect": false
     }
    ],
    "answers": {
-    "¿Guardo esto? «Las propuestas de cambio se agrupan»": "No guardar"
+    "¿Guardo esto? «Las propuestas de cambio se agrupan». Sale de lo que decidiste hoy.": "No guardar"
    },
    "annotations": {}
   },
@@ -193,20 +193,20 @@
   "tool_input": {
    "questions": [
     {
-     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan». Sale de lo que decidiste hoy.",
      "header": "Memoria",
      "options": [
       {
        "label": "Guardar",
-       "description": "Queda como recuerdo"
+       "description": "Queda en tu memoria"
       },
       {
        "label": "No guardar",
-       "description": "Se descarta"
+       "description": "Borro la frase y no te la vuelvo a proponer igual"
       },
       {
        "label": "Ahora no",
-       "description": "Se vuelve a preguntar otro dia"
+       "description": "No guardo nada; te lo pregunto otro día"
       }
      ],
      "multiSelect": false
@@ -219,20 +219,20 @@
   "tool_response": {
    "questions": [
     {
-     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan». Sale de lo que decidiste hoy.",
      "header": "Memoria",
      "options": [
       {
        "label": "Guardar",
-       "description": "Queda como recuerdo"
+       "description": "Queda en tu memoria"
       },
       {
        "label": "No guardar",
-       "description": "Se descarta"
+       "description": "Borro la frase y no te la vuelvo a proponer igual"
       },
       {
        "label": "Ahora no",
-       "description": "Se vuelve a preguntar otro dia"
+       "description": "No guardo nada; te lo pregunto otro día"
       }
      ],
      "multiSelect": false
@@ -253,53 +253,53 @@
   "tool_input": {
    "questions": [
     {
-     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan». Sale de lo que decidiste hoy.",
      "header": "Memoria",
      "options": [
       {
        "label": "Guardar",
-       "description": "Queda como recuerdo"
+       "description": "Queda en tu memoria"
       },
       {
        "label": "No guardar",
-       "description": "Se descarta"
+       "description": "Borro la frase y no te la vuelvo a proponer igual"
       },
       {
        "label": "Ahora no",
-       "description": "Se vuelve a preguntar otro dia"
+       "description": "No guardo nada; te lo pregunto otro día"
       }
      ],
      "multiSelect": false
     }
    ],
    "answers": {
-    "¿Guardo esto? «Las propuestas de cambio se agrupan»": "Guardar"
+    "¿Guardo esto? «Las propuestas de cambio se agrupan». Sale de lo que decidiste hoy.": "Guardar"
    }
   },
   "tool_response": {
    "questions": [
     {
-     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan». Sale de lo que decidiste hoy.",
      "header": "Memoria",
      "options": [
       {
        "label": "Guardar",
-       "description": "Queda como recuerdo"
+       "description": "Queda en tu memoria"
       },
       {
        "label": "No guardar",
-       "description": "Se descarta"
+       "description": "Borro la frase y no te la vuelvo a proponer igual"
       },
       {
        "label": "Ahora no",
-       "description": "Se vuelve a preguntar otro dia"
+       "description": "No guardo nada; te lo pregunto otro día"
       }
      ],
      "multiSelect": false
     }
    ],
    "answers": {
-    "¿Guardo esto? «Las propuestas de cambio se agrupan»": "Guardar"
+    "¿Guardo esto? «Las propuestas de cambio se agrupan». Sale de lo que decidiste hoy.": "Guardar"
    }
   },
   "permission_mode": "default",
