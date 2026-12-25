@@ -159,5 +159,9 @@ El estado sigue en APPROVED. `T` es `tests/bats/test-cache-hygiene.bats`.
 | §5.2 coherencia del manifest | `check_frontends`; `tests/bats/test-cache-hygiene-manifest.bats` |
 | §5.6 activación | `.claude/hooks/cache-hygiene-hook.sh` en `.claude/settings.json`; T «AC-9» |
 
-Abierto: `CLAUDE.md` importa `MEMORY.md`, que cambia con cada guardado. AC-4 solo
-cubre `opencode.json`; `--validate` lo avisa y no falla.
+Abierto: `CLAUDE.md` importa `.claude/external-memory/auto/MEMORY.md`, que cambia
+con cada guardado, contra el principio 2 de la sección 3. AC-4 solo cubre
+`opencode.json`. El import se mantiene por decisión de la operadora: `--validate`
+lo declara en cada ejecución como excepción por ruta exacta y falla ante
+cualquier otro `MEMORY.md` o fuente bajo `.claude/external-memory/`, `data/` u
+`output/`.

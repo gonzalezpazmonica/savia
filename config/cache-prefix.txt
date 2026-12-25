@@ -2,7 +2,9 @@
 # Un path por línea. Cada fichero se carga estable en cada turno (OpenCode
 # instructions + Claude Code @imports/CLAUDE.md). El orden NO debe cambiar sin
 # revisión: cualquier mutación a mitad de sesión invalida el prompt cache.
-# NOTA: MEMORY.md NO está en el prefijo (estado mutable, se consolida por save).
+# NOTA: MEMORY.md no va en este manifest (estado mutable, se consolida por save).
+# Claude Code sí lo carga vía @import de CLAUDE.md: --validate lo declara como
+# excepción en cada ejecución.
 # Regenerado/validado por scripts/cache-hygiene.sh --validate.
 # Primero, instructions de opencode.json en su orden; después, lo que solo carga
 # Claude Code. Las fuentes de savia-core.md se leen bajo demanda: no están aquí.

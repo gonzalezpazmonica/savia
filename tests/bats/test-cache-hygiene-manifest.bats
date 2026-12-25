@@ -86,3 +86,55 @@ validate_fixture() {
     [ "$status" -eq 1 ]
     [[ "$output" != *"validate: OK"* ]]
 }
+
+# MEMORY.md cambia con cada guardado. El import de CLAUDE.md es decisión de la
+# operadora: se declara como excepción por ruta exacta, nunca se calla.
+DECLARED=".claude/external-memory/auto/MEMORY.md"
+
+@test "validate declara la excepción de MEMORY.md con ruta y motivo" {
+    fixture_repo
+    printf '@%s\n' "$DECLARED" >> "$repo/CLAUDE.md"
+    validate_fixture
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"EXCEPCION $DECLARED"* ]]
+    [[ "$output" == *"cambia con cada guardado"* ]]
+    [[ "$output" == *"validate: OK"*"1 excepción declarada"* ]]
+}
+
+@test "validate rechaza un MEMORY.md en otra ruta y sigue mostrando la excepción" {
+    fixture_repo
+    printf '@%s\n@docs/MEMORY.md\n' "$DECLARED" >> "$repo/CLAUDE.md"
+    validate_fixture
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"FAIL"*"docs/MEMORY.md"* ]]
+    [[ "$output" == *"EXCEPCION $DECLARED"* ]]
+    [[ "$output" != *"validate: OK"* ]]
+}
+
+@test "validate rechaza un MEMORY.md importado en mitad de una línea" {
+    fixture_repo
+    printf 'Ver @notas/MEMORY.md antes de seguir.\n' >> "$repo/CLAUDE.md"
+    validate_fixture
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"notas/MEMORY.md"* ]]
+}
+
+@test "validate rechaza otra fuente mutable aunque esté en el manifest" {
+    fixture_repo
+    for src in data/estado.md output/informe.md .claude/external-memory/auto/otro.md; do
+        fixture_repo
+        mkdir -p "$repo/$(dirname "$src")"
+        printf 'm\n' > "$repo/$src"
+        printf '@%s\n' "$src" >> "$repo/CLAUDE.md"
+        printf '%s\n' "$src" >> "$repo/config/cache-prefix.txt"
+        validate_fixture
+        [ "$status" -eq 1 ]
+        [[ "$output" == *"FAIL fuente mutable"*"$src"* ]]
+    done
+}
+
+@test "validate del repo real muestra la excepción declarada" {
+    run env -u CACHE_PREFIX_MANIFEST bash scripts/cache-hygiene.sh --validate
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"EXCEPCION $DECLARED"* ]]
+}

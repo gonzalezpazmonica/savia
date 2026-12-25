@@ -7,9 +7,10 @@
 #
 #   snapshot [--out FILE]   guarda sha256 de cada fichero del manifest
 #   check    [--out FILE]   detecta qué fichero mutó desde el snapshot
-#   --validate              manifest coherente y MEMORY.md fuera: paths existen;
+#   --validate              manifest coherente y sin fuentes mutables: paths existen;
 #                           el del repo abre con instructions de opencode.json en
-#                           orden e incluye los @imports de CLAUDE.md
+#                           orden e incluye los @imports de CLAUDE.md (excepción
+#                           declarada: external-memory/auto/MEMORY.md)
 #
 # Manifest: config/cache-prefix.txt (orden canónico del prefijo).
 # CRIT-001: 100% local, sin red, determinista.
@@ -22,7 +23,7 @@ MANIFEST="${CACHE_PREFIX_MANIFEST:-$REPO_ROOT/config/cache-prefix.txt}"
 DEFAULT_SNAPSHOT="$REPO_ROOT/data/cache-prefix.snapshot"
 
 usage() {
-  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 }
 
@@ -86,11 +87,18 @@ cmd_check() {
 }
 
 # §5.2: contrasta el manifest del repo con lo que cargan los dos frontends.
-# Los @imports no necesitan orden; MEMORY.md queda fuera por AC-4.
+# Los @imports no necesitan orden. Una fuente mutable (§3.2) falla, salvo la
+# excepción declarada por ruta exacta, que se imprime siempre que esté importada.
 check_frontends() {
   python3 - "$REPO_ROOT" "$MANIFEST" <<'PY'
-import json, re, sys
+import json, posixpath, re, sys
 from pathlib import Path
+# Única excepción: el import es decisión de la operadora.
+DECLARED = ".claude/external-memory/auto/MEMORY.md"
+MUTABLE_DIRS = (".claude/external-memory/", "data/", "output/")
+def mutable(ref):
+    n = posixpath.normpath(ref)
+    return posixpath.basename(n).lower() == "memory.md" or n.startswith(MUTABLE_DIRS)
 root, manifest = Path(sys.argv[1]), Path(sys.argv[2])
 paths = [l.strip() for l in manifest.read_text().splitlines()
          if l.strip() and not l.strip().startswith("#")]
@@ -103,9 +111,21 @@ except (OSError, ValueError, KeyError, TypeError, AssertionError) as e:
 fail = [f"FAIL instruction ausente del manifest: {i}" for i in ins if i not in paths]
 if not fail and paths[:len(ins)] != ins:
     fail.append("FAIL orden del manifest distinto de instructions de opencode.json")
-fail += [f"FAIL @import de CLAUDE.md ausente del manifest: {i}"
-         for i in re.findall(r"^@(\S+)", claude, re.M)
-         if i not in paths and not i.endswith("MEMORY.md")]
+imports = re.findall(r"^@(\S+)", claude, re.M)
+# Un MEMORY.md importado en mitad de una línea también carga; el código no.
+prose = re.sub(r"```.*?```|`[^`\n]*`", "", claude, flags=re.S)
+inline = re.findall(r"@([^\s@]*memory\.md)", prose, re.I)
+if DECLARED in imports:
+    print(f"EXCEPCION {DECLARED}: @import de CLAUDE.md que cambia con cada "
+          "guardado e invalida el prompt cache de Claude Code desde ese punto; "
+          "se mantiene por decisión de la operadora")
+for ref in dict.fromkeys(imports + inline + paths):
+    if ref == DECLARED:
+        continue
+    if mutable(ref):
+        fail.append(f"FAIL fuente mutable en el prefijo: {ref}")
+    elif ref in imports and ref not in paths:
+        fail.append(f"FAIL @import de CLAUDE.md ausente del manifest: {ref}")
 if fail:
     print("\n".join(fail))
     sys.exit(1)
@@ -113,7 +133,7 @@ PY
 }
 
 cmd_validate() {
-  local fail=0 p
+  local fail=0 p out note=""
   [[ -f "$MANIFEST" ]] || { echo "ERROR: manifest no encontrado: $MANIFEST" >&2; exit 2; }
   while IFS= read -r p; do
     [[ -z "$p" ]] && continue
@@ -144,15 +164,11 @@ cmd_validate() {
   fi
   # Un manifest alternativo (CACHE_PREFIX_MANIFEST) no es el contrato del repo.
   if [[ "$MANIFEST" == "$REPO_ROOT/config/cache-prefix.txt" ]]; then
-    check_frontends || fail=1
+    out="$(check_frontends)" || fail=1
+    [[ -n "$out" ]] && printf '%s\n' "$out"
+    [[ "$out" == *"EXCEPCION "* ]] && note="; 1 excepción declarada en CLAUDE.md"
   fi
-  # MEMORY.md solo puede aparecer como comentario de documentacion
-  if grep -q 'external-memory/auto/MEMORY.md' "$REPO_ROOT/CLAUDE.md"; then
-    # CLAUDE.md lo referencia bajo el bloque lazy (linea "Usuario activo"): la
-    # referencia en tabla lazy es un @import critico -> avisar, no fallar.
-    echo "WARN MEMORY.md referenciado en CLAUDE.md (revisar que sea lazy, no @import)"
-  fi
-  [[ "$fail" -eq 0 ]] && { echo "validate: OK (manifest coherente, MEMORY.md fuera del prefijo)"; return 0; }
+  [[ "$fail" -eq 0 ]] && { echo "validate: OK (manifest coherente, MEMORY.md fuera del manifest$note)"; return 0; }
   return 1
 }
 
