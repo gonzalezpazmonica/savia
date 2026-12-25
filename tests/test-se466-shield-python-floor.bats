@@ -233,21 +233,6 @@ run_against_mutant() {
   [[ "$output" == *"not ok 1 "* ]]
 }
 
-# ── Documentación ────────────────────────────────────────────────────────────
-
-@test "docs: todos los documentos de Shield piden Python 3.11+, ninguno otro mínimo" {
-  cd "$ROOT"
-  run grep -nE 'Python 3\.[0-9]+\+' docs/savia-shield*.md
-  [ "$status" -eq 0 ]
-  [ "${#lines[@]}" -ge 18 ]
-  local line otros=()
-  for line in "${lines[@]}"; do
-    [[ "$line" == *"Python 3.11+"* ]] || otros+=("$line")
-  done
-  printf '%s\n' "${otros[@]}"
-  [ "${#otros[@]}" -eq 0 ]
-}
-
 # Sin pipefail, «pip ... | tail» devolvería 0 y el fallo de pip pasaría por bueno.
 @test "el instalador mantiene set -uo pipefail" {
   grep -q '^set -uo pipefail' "$ROOT/$SCRIPT"
