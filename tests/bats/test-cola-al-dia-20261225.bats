@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 # Ref: docs/specs/SE-500-merge-conflict-firma-al-fusionar.spec.md
 # Coherencia de la cola de sesiones (S27, S32) con el registro de planificación
-# que construye scripts/planning-view.py. Lee la vista (base + fragmentos), así
-# que vale también tras consolidar.
+# que construye scripts/planning-view.py. Lee la vista (base + fragmentos). Una
+# comprobación exige que siga sin consolidar mientras S32 lo declare pendiente.
 
 setup() {
   set -uo pipefail
