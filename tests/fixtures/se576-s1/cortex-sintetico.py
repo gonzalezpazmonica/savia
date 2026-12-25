@@ -28,7 +28,17 @@ def guarda():
         json.dump(datos, f)
 
 
-if op == "export":
+# S2: `lento` tarda 0,6 s por orden; `find` cuenta palabras comunes; `find-error` falla.
+if modo == "lento":
+    time.sleep(0.6)
+if op == "find":
+    if modo == "find-error":
+        sys.exit(1)
+    pedidas = {x for x in entrada["query"].split() if len(x) > 3}
+    halladas = [{"record_id": r["id"]} for r in datos["records"]
+                if r["version"] == 1 and pedidas & set(r["text"].lower().split())]
+    print(json.dumps({"hits": halladas[:entrada["limit"]], "truncated": len(halladas) > entrada["limit"]}))
+elif op == "export":
     if modo == "export-error":
         sys.exit(1)
     if modo == "export-cuelga":

@@ -504,3 +504,19 @@ Transporte remoto, varias personas en un mismo ámbito, promoción de procedimie
 
 - [ ] PURE_BASH
 - [x] Necesita binding por frontend para la aprobación
+
+## Anexo — S2 recortado: Savia recuerda sola (PROPOSED, 2026-12-25)
+
+La operadora aprobó construirlo el 2026-12-25; el texto de este anexo está **PROPOSED** y no cambia el `status` ni `approved_slices` de la spec. Nace apagado: hace falta `enabled: true` y registrar el hook `cortex-memory-recall.sh`, que se entrega en un parche aparte.
+
+- **Fijos.** Al arrancar, reanudar, limpiar o compactar: los recuerdos marcados con `cortex-memory.py fijar <n>`, hasta 2 KB, y cuántos omite.
+- **Por tema.** Con el primer mensaje: `find` de Cortex, hasta 5 recuerdos o 2 KB, sin los fijos. Sustituye el descarte de la búsqueda por tema, escrito cuando Cortex solo buscaba texto literal.
+- **Forma.** Van como datos, entrecomillados, con número y fecha; Savia cita el que usa. Citar depende del modelo: no está comprobado.
+- **Límites.** Solo lee Cortex, así que no exige versión comprobada. Solo con persona delante (mismas señales que S1; en `SessionStart` no se han sondado). Un segundo de plazo total: si no llega, la sesión sigue y lo dice en una línea. Lo retirado no sale.
+- **Fuera.** «Olvida el 2», buscar en mensajes posteriores, `claude -p` y el móvil, sin probar.
+
+**Medido** con `tests/fixtures/se576-s2/medir.py` (10 casos inventados, 15 recuerdos, Cortex real, máquina con carga media 44 en 12 núcleos):
+
+- Entrega el recuerdo esperado o, si no hay ninguno, nada: 9 de 10.
+- Cuela 4 recuerdos que no vienen al caso, en 3 casos: `find` compara palabras, no significado.
+- Con el plazo real de 1 s contestan 5 de 10, máximo 1,73 s por mensaje (7 de 10 en otra pasada). Cada orden de Cortex tardaba entre 0,7 y 1,4 s. Hay que repetirlo con la máquina tranquila antes de encenderlo.

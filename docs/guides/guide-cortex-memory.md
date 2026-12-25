@@ -14,11 +14,15 @@ Savia puede recordar reglas de tu trabajo entre una conversación y otra. **Vien
 
 ## Qué no hace todavía
 
-- No usa los recuerdos por su cuenta al empezar una conversación.
+- No busca en tu memoria después del primer mensaje.
 - No entiende «olvida el 2».
 - No pregunta en `claude -p`, en subagentes ni en sesiones en segundo plano.
 - Con una versión de Claude Code sin comprobar no guarda ni enseña nada; te lo dice una vez en cada conversación en el terminal y, en el escritorio o el editor, cuando preguntas **¿qué recuerdas?**.
 - No distingue una tarea programada de un mensaje tuyo: puede dejarte una pregunta esperando, que no guarda nada si no la contestas.
+
+## Recordar sola (en pruebas, sin registrar)
+
+Con la memoria encendida y el hook `cortex-memory-recall` registrado, Savia recibe al arrancar los recuerdos fijos y, con tu primer mensaje, hasta cinco que comparten palabras con él. Para fijar uno: `python3 scripts/cortex-memory.py fijar 2` (`soltar 2` lo quita), con el número que sale en **¿qué recuerdas?**. Puede colar alguno que no venga al caso. Si Cortex no contesta en un segundo, sigue sin ellos y te lo dice. «apaga la memoria» también corta esto.
 
 ## Qué no debes esperar de ella
 

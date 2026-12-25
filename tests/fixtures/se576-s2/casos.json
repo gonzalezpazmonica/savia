@@ -1,0 +1,31 @@
+{
+  "recuerdos": {
+    "A": "Los informes de ventas se entregan los viernes",
+    "B": "Los informes de gastos se entregan a fin de mes",
+    "C": "Las actas de la comisión se cierran el mismo día",
+    "D": "Las actas del comedor se cuelgan en el tablón",
+    "E": "El color de las gráficas de ventas es azul",
+    "F": "El color de las paredes de la sala pequeña es verde",
+    "G": "Antes de publicar un cambio se repasan las pruebas",
+    "H": "Las pruebas de incendio se hacen en abril",
+    "I": "Las reuniones del equipo empiezan a las nueve y cuarto",
+    "J": "Las reuniones con proveedores se apuntan en la hoja compartida",
+    "K": "Las copias de seguridad se comprueban los lunes",
+    "L": "Las copias impresas se archivan por año",
+    "M": "Los pedidos de material se piden a principio de trimestre",
+    "N": "El pedido del café lo confirma recepción",
+    "O": "Los nombres de rama van en minúsculas y con guiones"
+  },
+  "casos": [
+    {"mensaje": "prepara el informe de ventas de esta semana", "esperados": ["A"]},
+    {"mensaje": "¿cuándo se cierran las actas de la comisión?", "esperados": ["C"]},
+    {"mensaje": "haz las gráficas de ventas", "esperados": ["E"]},
+    {"mensaje": "voy a publicar un cambio, ¿qué miro antes?", "esperados": ["G"]},
+    {"mensaje": "convoca la reunión del equipo de mañana", "esperados": ["I"]},
+    {"mensaje": "toca comprobar la copia de seguridad", "esperados": ["K"]},
+    {"mensaje": "crea una rama para este arreglo", "esperados": ["O"]},
+    {"mensaje": "hay que pedir material de oficina", "esperados": ["M"]},
+    {"mensaje": "traduce esta carta al francés", "esperados": []},
+    {"mensaje": "revisa el color de este logotipo", "esperados": []}
+  ]
+}
