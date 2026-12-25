@@ -256,3 +256,23 @@ PY
   run both "$read,\"dome_context\":{\"granted\":[\"g\"]}}"
   [ "$output" = "bash=pass ts=pass" ]
 }
+
+# Los topes del listado por directorio viven en suites propias (sin crear los ficheros); la CI ejecuta este
+# fichero en cada PR, así que desde aquí corren siempre.
+@test "topes del listado: la suite Python del guard pasa" {
+  run python3 -m unittest "$REPO_ROOT/tests/python/test_dome_guard_caps.py"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "topes del listado: la suite TypeScript del guard pasa" {
+  local bun_bin
+  bun_bin="$(command -v bun || true)"
+  [[ -n "$bun_bin" || ! -x "$HOME/.bun/bin/bun" ]] || bun_bin="$HOME/.bun/bin/bun"
+  if [[ -z "$bun_bin" ]]; then
+    [[ "${SAVIA_REQUIRE_TS:-}" != "1" ]] || { echo "SAVIA_REQUIRE_TS=1 y no hay bun" >&2; return 1; }
+    skip "sin bun: la suite TypeScript no se puede ejecutar aquí"
+  fi
+  cd "$REPO_ROOT/scripts/opencode-plugin/savia-gates" || return 1
+  run "$bun_bin" test __tests__/dome-guard-caps.test.ts
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
