@@ -148,6 +148,25 @@ if [[ -n "$_HAS_GIT" ]] || grep -iqE '(^|[^[:alnum:]_-])commit(-tree)?([^[:alnum
     echo "BLOQUEADO: resolvedor de destino no disponible para git commit/add (fail-closed). Forma admitida: git -C <ruta> commit …" >&2
     exit 2
   fi
+
+  # Opciones, configuración, variables y transportes de git que ejecutan un programa o
+  # escriben un fichero desde órdenes de consulta, descarga o envío: mismo analizador
+  # (`--programs`) que el port TS. Sin él, las formas reconocibles se frenan (fail-closed).
+  if [[ -n "$_HAS_GIT" ]]; then
+    if command -v python3 >/dev/null 2>&1 \
+       && _PROGRAMS=$(printf '%s' "$COMMAND" | "${_TIMEOUT[@]}" python3 "$RESOLVER" --programs "$GIT_DIR_TARGET" 2>/dev/null); then
+      if [[ -n "$_PROGRAMS" ]]; then
+        echo "BLOQUEADO: ${_PROGRAMS%%$'\n'*}. Repite la orden sin esa forma." >&2
+        exit 2
+      fi
+    else
+      _PROGRAM_ERE='--(upl|rece|exe|ext|textc|outp|open|op[=[:space:]]|conf|templ|filt)|[[:space:]]-[A-Za-z]*[Ocuo]|ext::|GIT_[A-Z_]+=|PAGER=|difftool|foreach'
+      if [[ "$_PLAIN" =~ $_PROGRAM_ERE ]]; then
+        echo "BLOQUEADO: analizador de opciones de git no disponible (fail-closed); la orden puede ejecutar un programa o escribir." >&2
+        exit 2
+      fi
+    fi
+  fi
 fi
 
 # Bloquear rm -rf / (root)
