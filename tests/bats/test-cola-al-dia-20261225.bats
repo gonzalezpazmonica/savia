@@ -49,6 +49,11 @@ uncounted_suites() { # <estado>
     | .id' "$1"
 }
 
+# El fragmento público atribuye la aprobación al rol, con fecha, nunca a un nombre.
+approval_by_role() { # <fragmento>
+  jq -e '.approval | test("^Operadora [0-9]{4}-[0-9]{2}-[0-9]{2}: .")' "$1" >/dev/null
+}
+
 fixture() { # <acción S27> <acción S32>
   jq -n --arg a "$1" --arg b "$2" '{
     initiatives: [{id: "SE-900", note: "el resto queda en la cola S27"}],
@@ -76,6 +81,17 @@ fixture() { # <acción S27> <acción S32>
   run uncounted_suites "$STATE"
   [ "$status" -eq 0 ]
   [ "$output" = "" ]
+}
+
+@test "el fragmento de SE-387 atribuye la aprobación al rol, sin nombre personal" {
+  run approval_by_role "$ROOT/docs/propuestas/planning.d/SE-387.json"
+  [ "$status" -eq 0 ]
+}
+
+@test "negativo (reject): una aprobación atribuida a un nombre de persona" {
+  jq -n '{id: "SE-900", approval: "Fulana 2026-01-01: adelante"}' > "$FIXTURE"
+  run approval_by_role "$FIXTURE"
+  [ "$status" -ne 0 ]
 }
 
 @test "negativo (reject): una spec declarada en S27 que el texto no nombra" {
