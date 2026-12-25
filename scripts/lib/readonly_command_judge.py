@@ -12,8 +12,10 @@ Añadir una consulta: una entrada aquí, su caso en
 tests/test-se354-solo-lectura-por-orden.bats y PR con revisión humana.
 
 Uso:    readonly_command_judge.py   (la orden llega por stdin)
-Salida: 0 = todo son consultas; 3 = orden u opción fuera de la lista; 4 = no se
-        puede analizar (motivo en stdout). Cualquier otro código también bloquea.
+Salida: 0 = todo son consultas, y stdout es exactamente el testigo CONSULTA;
+        3 = orden u opción fuera de la lista; 4 = no se puede analizar (motivo en
+        stdout). Cualquier otro código, o 0 sin el testigo, también bloquea: un
+        fichero vacío o cortado sale con 0 sin haber juzgado nada.
 """
 import re
 import sys
@@ -399,6 +401,7 @@ def main():
     except Denied as e:
         print(" ".join(str(e).split())[:300])
         return e.code
+    print("CONSULTA")  # testigo: el hook no admite un 0 sin él
     return 0
 
 
