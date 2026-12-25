@@ -123,6 +123,7 @@ EOF
     if [[ -z "$origin" ]]; then
         case "$source" in
             user:explicit) origin="owner" ;;
+            tool:[Ww]eb[Ff]etch|tool:web-fetch|tool:[Ww]eb[Ss]earch|tool:web-research) origin="untrusted" ;;
             tool:*|file:*:*|verified:*) origin="agent" ;;
             *) origin="untrusted" ;;
         esac
@@ -197,16 +198,18 @@ EOF
     # Upsert (SPEC-019), dedup 15 min, supersedes (SPEC-034), serialización JSON,
     # cerrojo y escritura atómica: todo en memory-store-write.py. Si falla, no hay
     # «Guardado» y el almacén queda como estaba.
-    local _rc=0
-    printf '%s' "$content" | python3 "$SCRIPT_DIR/memory-store-write.py" save \
+    local _rc=0 _out=""
+    _out=$(printf '%s' "$content" | python3 "$SCRIPT_DIR/memory-store-write.py" save \
         --store="$STORE_FILE" --type="$type" --title="$title" --topic="$topic_key" \
         --now="$now" --sector="$sector" --domain="$domain" --tier="$importance_tier" \
         --quality="$quality" --memory-type="$memory_type_kg" --origin="$origin" \
         --project="$project" --concepts="$concepts" --entities="$entities" \
         --valid-from="$valid_from" --valid-to="$valid_to" --supersedes-key="$supersedes_key" \
-        --source="$source" --expires-at="$expires_at" || _rc=$?
+        --source="$source" --expires-at="$expires_at") || _rc=$?
+    [[ -n "$_out" ]] && printf '%s\n' "$_out"
     [[ $_rc -eq 3 ]] && return 0   # duplicado: ya informado, nada que indexar
     [[ $_rc -ne 0 ]] && return 1
+    [[ "${_out##*$'\n'}" =~ ^\ \ origen\ conservado:\ ([a-z]+)$ ]] && origin="${BASH_REMATCH[1]}"
     # El guardado ya es firme; si el índice secundario falla, aviso por stderr.
     if ! _update_memory_index "$topic_key" "$title" "$type" "$origin" 2>/dev/null; then
         echo "Aviso: guardado OK pero el índice MEMORY.md no se actualizó (pendiente; ejecuta: bash scripts/memory-index-rebuild.sh)." >&2
@@ -267,29 +270,20 @@ cmd_session_summary() {
 # SE-352: distribución de orígenes de las entradas de memoria
 cmd_audit_origins() {
     [[ ! -f "$STORE_FILE" ]] && { echo "No hay memory store"; return; }
-    local total=0 owner=0 agent=0 untrusted=0 system=0 missing=0
-    while IFS= read -r line; do
-        [[ -z "$line" ]] && continue
-        total=$((total + 1))
-        local o
-        o=$(echo "$line" | grep -o '"origin":"[^"]*"' | cut -d'"' -f4 || true)
-        [[ -z "$o" ]] && { missing=$((missing + 1)); o="untrusted"; }
-        case "$o" in
-            owner) owner=$((owner + 1)) ;; agent) agent=$((agent + 1)) ;;
-            untrusted) untrusted=$((untrusted + 1)) ;; system) system=$((system + 1)) ;;
-        esac
-    done < "$STORE_FILE"
-    local pct_owner pct_agent pct_untrusted pct_system
-    pct_owner=$(LC_ALL=C awk -v a="$owner" -v t="$total" 'BEGIN{printf "%.1f", (t>0?100*a/t:0)}')
-    pct_agent=$(LC_ALL=C awk -v a="$agent" -v t="$total" 'BEGIN{printf "%.1f", (t>0?100*a/t:0)}')
-    pct_untrusted=$(LC_ALL=C awk -v a="$untrusted" -v t="$total" 'BEGIN{printf "%.1f", (t>0?100*a/t:0)}')
-    pct_system=$(LC_ALL=C awk -v a="$system" -v t="$total" 'BEGIN{printf "%.1f", (t>0?100*a/t:0)}')
-    echo "Distribución de orígenes — Total: $total entradas"
-    echo "  owner:      $owner ($pct_owner%)"
-    echo "  agent:      $agent ($pct_agent%)"
-    echo "  untrusted:  $untrusted ($pct_untrusted%)"
-    echo "  system:     $system ($pct_system%)"
-    echo "  sin src:    $missing (tratadas como untrusted)"
+    # Un solo proceso: un grep por línea no cumplía el límite de 2 s (AC-4).
+    LC_ALL=C awk '
+        function row(label, n) { printf "  %-11s %d (%.1f%%)\n", label ":", n, (total ? 100 * n / total : 0) }
+        /^$/ { next }
+        { total++; o = ""
+          if (match($0, /"origin":"[^"]*"/)) o = substr($0, RSTART + 10, RLENGTH - 11)
+          if (o == "") { missing++; o = "untrusted" }
+          count[o]++ }
+        END {
+          printf "Distribución de orígenes — Total: %d entradas\n", total
+          row("owner", count["owner"]); row("agent", count["agent"])
+          row("untrusted", count["untrusted"]); row("system", count["system"])
+          printf "  sin src:    %d (tratadas como untrusted)\n", missing
+        }' "$STORE_FILE"
 }
 
 # SE-352: consolidación con exclusión de orígenes no confiables

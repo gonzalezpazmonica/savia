@@ -36,7 +36,7 @@ teardown() {
     env CACHE_PREFIX_MANIFEST="$TMPD/manifest.txt" bash scripts/cache-hygiene.sh snapshot --out "$TMPD/snap.txt" >/dev/null
     run env CACHE_PREFIX_MANIFEST="$TMPD/manifest.txt" bash scripts/cache-hygiene.sh check --out "$TMPD/snap.txt"
     [ "$status" -eq 0 ]
-    echo "$output" | grep -q 'estable'
+    grep -q 'estable' <<<"$output"
 }
 
 @test "SE-371 AC-1b: check detecta mutacion del prefijo → exit 1" {
@@ -44,36 +44,36 @@ teardown() {
     echo "alpha v2 mutada" > "$CTP/alpha.md"
     run env CACHE_PREFIX_MANIFEST="$TMPD/manifest.txt" bash scripts/cache-hygiene.sh check --out "$TMPD/snap.txt"
     [ "$status" -eq 1 ]
-    echo "$output" | grep -q "MUTATED $CTP/alpha.md"
+    grep -q "MUTATED $CTP/alpha.md" <<<"$output"
 }
 
 @test "SE-371 AC-2: --validate falla si un path del manifest no existe" {
     echo "docs/no-existe-ya.md" >> "$TMPD/manifest.txt"
     run env CACHE_PREFIX_MANIFEST="$TMPD/manifest.txt" bash scripts/cache-hygiene.sh --validate
     [ "$status" -eq 1 ]
-    echo "$output" | grep -q 'path inexistente'
+    grep -q 'path inexistente' <<<"$output"
 }
 
 @test "SE-371 AC-2c: --validate omite paths locales gitignored ausentes (no FAIL)" {
     echo "output/zz-cache-test-missing.md" >> "$TMPD/manifest.txt"
     run env CACHE_PREFIX_MANIFEST="$TMPD/manifest.txt" bash scripts/cache-hygiene.sh --validate
     [ "$status" -eq 0 ]
-    echo "$output" | grep -q 'SKIP path local'
-    ! echo "$output" | grep -q 'path inexistente'
+    grep -q 'SKIP path local' <<<"$output"
+    ! grep -q 'path inexistente' <<<"$output"
 }
 
 @test "SE-371 AC-4b: --validate rechaza MEMORY.md en el manifest activo (reject)" {
     echo ".claude/external-memory/auto/MEMORY.md" >> "$TMPD/manifest.txt"
     run env CACHE_PREFIX_MANIFEST="$TMPD/manifest.txt" bash scripts/cache-hygiene.sh --validate
     [ "$status" -eq 1 ]
-    echo "$output" | grep -q 'MEMORY.md no debe estar en el prefijo'
+    grep -q 'MEMORY.md no debe estar en el prefijo' <<<"$output"
 }
 
 @test "SE-371 AC-2d: --validate con manifest empty (solo comentarios) falla" {
     printf '# solo comentario\n\n' > "$TMPD/manifest.txt"
     run env CACHE_PREFIX_MANIFEST="$TMPD/manifest.txt" bash scripts/cache-hygiene.sh --validate
     [ "$status" -eq 1 ]
-    echo "$output" | grep -q 'manifest sin paths'
+    grep -q 'manifest sin paths' <<<"$output"
 }
 
 @test "SE-371 AC-2e: --validate con manifest nonexistent → error exit 2" {
@@ -91,14 +91,14 @@ teardown() {
 @test "SE-371 AC-2b: --validate pasa con manifest real coherente" {
     run bash scripts/cache-hygiene.sh --validate
     [ "$status" -eq 0 ]
-    echo "$output" | grep -q 'validate: OK'
+    grep -q 'validate: OK' <<<"$output"
 }
 
 @test "SE-371 AC-3: auto-regeneradores congelados con SAVIA_SESSION_ACTIVE=1" {
     cp AGENTS.md "$TMPD/AGENTS.before"
     run env SAVIA_SESSION_ACTIVE=1 bash scripts/agents-md-generate.sh --apply
     [ "$status" -eq 3 ]
-    echo "$output" | grep -q 'congelada'
+    grep -q 'congelada' <<<"$output"
     cp "$TMPD/AGENTS.before" AGENTS.md  # restaurar por si acaso
 }
 
@@ -195,7 +195,7 @@ PY
     export SAVIA_CACHE_METRICS_DIR="$TMPD/metrics.jsonl"
     run env SAVIA_CACHE_METRICS_DIR="$TMPD/metrics.jsonl" bash scripts/cache-metrics.sh ingest-opencode --db "$TMPD/oc.db"
     [ "$status" -eq 0 ]
-    echo "$output" | grep -q 'ingested: 2'
+    grep -q 'ingested: 2' <<<"$output"
     python3 - "$TMPD/metrics.jsonl" <<'PY'
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
@@ -219,7 +219,7 @@ PY
     export SAVIA_CACHE_METRICS_DIR="$TMPD/metrics.jsonl"
     env SAVIA_CACHE_METRICS_DIR="$TMPD/metrics.jsonl" bash scripts/cache-metrics.sh ingest-opencode --db "$TMPD/oc.db" >/dev/null
     run env SAVIA_CACHE_METRICS_DIR="$TMPD/metrics.jsonl" bash scripts/cache-metrics.sh ingest-opencode --db "$TMPD/oc.db"
-    echo "$output" | grep -q 'ingested: 0'
+    grep -q 'ingested: 0' <<<"$output"
     N=$(wc -l < "$TMPD/metrics.jsonl")
     [ "$N" -eq 1 ]
 }

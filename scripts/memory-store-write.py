@@ -33,6 +33,28 @@ class StoreError(Exception):
     pass
 
 
+ORIGIN_RANK = {"system": 1, "untrusted": 2, "agent": 3, "owner": 4}
+
+
+def quarantine_path(store):
+    return store[:-len(".jsonl")] + "-quarantine.jsonl" if store.endswith(".jsonl") \
+        else store + ".quarantine"
+
+
+def kept_origin(store, parsed, content, requested):
+    """SE-352 AC-1: un contenido ya registrado no sube su clase al reguardarse.
+
+    Devuelve la mejor clase que ese mismo contenido tenga en el almacén o en la
+    cuarentena (sin origin = untrusted) si es inferior a la pedida; si no, la pedida.
+    """
+    objs = [o for _, o in parsed] + [parse(ln) for ln in read_lines(quarantine_path(store))]
+    prior = [o.get("origin") if o.get("origin") in ORIGIN_RANK else "untrusted"
+             for o in objs if o is not None and o.get("content") == content]
+    if not prior:
+        return requested
+    return min(requested, max(prior, key=ORIGIN_RANK.get), key=ORIGIN_RANK.get)
+
+
 def _strict(value, name):
     """Texto utf-8 válido o error: no se escribe nada a medias."""
     if value is None:
@@ -148,6 +170,10 @@ def cmd_save(a):
                     print(f"⊘ Duplicado omitido (idéntico a {o.get('topic_key')})")
                     return 3
 
+        # Solo la confirmación de la persona (user:explicit) puede subir la clase.
+        if a.source != "user:explicit":
+            entry["origin"] = kept_origin(a.store, parsed, content, a.origin)
+
         if a.expires_at:
             entry["expires_at"] = a.expires_at
         if a.supersedes_key:
@@ -187,12 +213,14 @@ def cmd_save(a):
                    for o in back):
             raise StoreError("la comprobación posterior no encuentra la entrada guardada")
     print(f"✓ Guardado: {a.title} (topic: {a.topic}, rev: {entry['rev']})")
+    if entry["origin"] != a.origin:
+        # Última línea: memory-save.sh la lee para indexar la clase efectiva.
+        print(f"  origen conservado: {entry['origin']}")
     return 0
 
 
 def cmd_consolidate(a):
-    quarantine = a.store[:-len(".jsonl")] + "-quarantine.jsonl" if a.store.endswith(".jsonl") \
-        else a.store + ".quarantine"
+    quarantine = quarantine_path(a.store)
     with locked(a.store):
         lines = read_lines(a.store)
         keep, moved, legacy = [], [], 0

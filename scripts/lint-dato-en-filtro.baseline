@@ -177,9 +177,6 @@ L5-printf	.claude/hooks/bus-factor-warn.sh	printf '{"hookSpecificOutput":{"hookE
 L5-printf	.claude/hooks/context-drop-after-use.sh	printf '{"ts":"%s","tool":"%s","path":"%s","tier":"%s","verdict":"%s","reason":"%s","next_task_excerpt":%s,"tokens_saved_est":%d}\n' \
 L5-printf	.claude/hooks/contract-test-guard.sh	actual=$(printf '{"tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$fp" \
 L5-printf	.claude/hooks/data-sovereignty-audit.sh	printf '{"ts":"%s","layer":0,"verdict":"TIMEOUT_SKIP"}\n' "$(iso_ts)" >> "$AUDIT_LOG" 2>/dev/null
-L5-printf	.claude/hooks/data-sovereignty-gate.sh	printf '{"ts":"%s","layer":"fallback","verdict":"BLOCKED","reason":"%s","file":"%s"}\n' \
-L5-printf	.claude/hooks/data-sovereignty-gate.sh	printf '{"ts":"%s","layer":"fallback","verdict":"WARN","reason":"classifier_confidential_protected","dest":"protected","label":"%s","confidence":"%s","file":"%s"}\n' \
-L5-printf	.claude/hooks/data-sovereignty-gate.sh	printf '{"ts":"%s","layer":"fallback","verdict":"WARN","reason":"classifier_warn","label":"%s","confidence":"%s","file":"%s"}\n' \
 L5-printf	.claude/hooks/delegation-guard.sh	printf '{"ts":"%s","depth":%d,"agent_type":"%s","agent_name":"%s","action":"allowed"}\n' \
 L5-printf	.claude/hooks/discovery-order-telemetry.sh	printf '{"ts":"%s","query_hash":"%s","first_tools":"%s","order_ok":"%s"}\n' \
 L5-printf	.claude/hooks/dome-guard.sh	printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Guard de cúpulas: %s"}}\n' "$reason"
