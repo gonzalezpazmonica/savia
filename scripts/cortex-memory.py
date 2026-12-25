@@ -583,7 +583,9 @@ def avisa_version(p):
 
     No abre el estado de la memoria; anota la huella de la sesión aparte.
     """
-    if str(p.get("prompt", "")).lstrip().startswith("<") or not hay_persona(p):
+    texto = str(p.get("prompt", ""))
+    # «¿Qué recuerdas?» se contesta sin terminal atendido: es una petición directa y también se avisa.
+    if texto.lstrip().startswith("<") or not (hay_persona(p) or frase(orden(texto)) == "que recuerdas"):
         return None
     marcas, sesion = BASE / "avisadas-version", huella(p.get("session_id", ""))[:16]
     previas = marcas.read_text(encoding="utf-8").split() if marcas.exists() else []
