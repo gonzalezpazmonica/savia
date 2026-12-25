@@ -124,8 +124,8 @@ vuelta() {
 # pregunta canónica que le corresponde.
 pregunta_de() {
   PEND="$BATS_TEST_TMPDIR/pendientes-propios.json"
-  printf '[{"texto": "%s"}]' "$1" >"$PEND"
-  payload pre | jq -c --arg q "$(printf '"¿Guardo esto? «%s»"' "$1" | jq -r .)" \
+  printf '[{"texto": "%s", "origen": "lo que decidiste hoy"}]' "$1" >"$PEND"
+  payload pre | jq -c --arg q "$(printf '"¿Guardo esto? «%s». Sale de lo que decidiste hoy."' "$1" | jq -r .)" \
     '.tool_input.questions[0].question = $q' | python3 -I "$DIR/regla.py" pre "$PEND" "$ESTADO"
 }
 
@@ -227,4 +227,56 @@ pregunta_de() {
 @test "datos publicados: sin rutas personales ni transcripciones en los payloads" {
   run grep -E '/home/|/tmp/|transcript_path' "$DIR/payloads.json"
   [ "$status" -ne 0 ]
+}
+
+# Objeto canónico: el bloque JSON de la spec y el que construye la regla.
+ORIGEN="lo que decidiste hoy"
+
+# Hace la vuelta completa con un texto y el origen detrás; imprime lo que se registraría.
+con_origen() {
+  local texto="$1" q
+  PEND="$BATS_TEST_TMPDIR/pendientes-propios.json"
+  jq -nc --arg t "$texto" --arg o "$ORIGEN" '[{texto: $t, origen: $o}]' >"$PEND"
+  q="¿Guardo esto? «${texto}». Sale de ${ORIGEN}."
+  payload pre | jq -c --arg q "$q" '.tool_input.questions[0].question = $q' |
+    python3 -I "$DIR/regla.py" pre "$PEND" "$ESTADO" || return 1
+  post post_guardar ".tool_response.questions[0].question = $(jq -nc --arg q "$q" '$q')
+    | .tool_response.answers = {(.tool_response.questions[0].question): \"Guardar\"}"
+}
+
+@test "R3-2: el objeto canónico de la spec es el que compara la regla" {
+  local spec="$REPO_ROOT/docs/specs/SE-576-cortex-memoria-de-savia.spec.md"
+  sed -n "/^### El objeto canónico/,/^### /p" "$spec" | sed -n "/^.\{3\}json$/,/^.\{3\}$/p" |
+    sed "1d;\$d" >"$BATS_TEST_TMPDIR/canonica.json"
+  run python3 -I -c 'import importlib.util, json, sys
+s = importlib.util.spec_from_file_location("regla", sys.argv[1])
+m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+sys.exit(0 if m.canonica("TEXTO", "ORIGEN") == json.load(open(sys.argv[2], encoding="utf-8")) else 1)' \
+    "$DIR/regla.py" "$BATS_TEST_TMPDIR/canonica.json"
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "R3-2 negativo: la pregunta sin el origen detrás de la frase se bloquea" {
+  run pre pre '.tool_input.questions[0].question = "¿Guardo esto? «Las propuestas de cambio se agrupan»"'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no coincide"* ]]
+}
+
+@test "R3-2: con el origen detrás se registra solo el texto, también si lleva comillas" {
+  run con_origen "La carpeta «actas». Sale de ahí lo publicado"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$output" = "La carpeta «actas». Sale de ahí lo publicado" ]
+}
+
+@test "R3-2 negativo: un origen con comillas angulares o invisibles no se pregunta" {
+  local origen
+  for origen in "lo que decidiste». Sale de otro sitio" $'lo que\u200bdecidiste'; do
+    ORIGEN="$origen"
+    run con_origen "Las actas se cierran"
+    echo "$output"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"origen"* ]]
+  done
 }

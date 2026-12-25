@@ -174,6 +174,25 @@ EOF
   [[ "$output" != *"orphan-memory.test.py"* ]]
 }
 
+@test "SE-334 AC-2.3f: TypeScript test files are not operational candidates, TypeScript sources are" {
+  local fixture="$BATS_TEST_TMPDIR/liveness-ts-test"
+  mkdir -p "$fixture/scripts/plugin/__tests__" "$fixture/docs"
+  cp "$REPO_ROOT/scripts/memory-liveness-check.sh" "$fixture/scripts/"
+  touch "$fixture/scripts/plugin/__tests__/orphan-memory.test.ts"
+  echo "Run scripts/memory-liveness-check.sh during validation." > "$fixture/docs/checker.md"
+  git -C "$fixture" init -q
+  git -C "$fixture" add scripts docs
+
+  run bash "$fixture/scripts/memory-liveness-check.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"orphan-memory.test.ts"* ]]
+
+  touch "$fixture/scripts/plugin/orphan-memory.ts"
+  run bash "$fixture/scripts/memory-liveness-check.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ORPHAN: orphan-memory.ts"* ]]
+}
+
 @test "SE-334 AC-12: manual memory entrypoints invoke all operational scripts" {
   run grep -F "bash scripts/memory-backup-pm.sh status" "$REPO_ROOT/.claude/skills/savia-memory/SKILL.md"
   [ "$status" -eq 0 ]

@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 set -uo pipefail
-source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/savia-env.sh"
-export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 # validate-layer-contract.sh — PreToolUse hook for SE-001 layer contract
 # Tier: standard
 # Event: PreToolUse on Edit|Write
@@ -15,6 +13,10 @@ fi
 
 source "$LIB_DIR/analysis-deadline.sh" 2>/dev/null || { echo "BLOCKED: SE-001 falta lib/analysis-deadline.sh; no se puede evaluar." >&2; exit 2; }
 savia_deadline "${BASH_SOURCE[0]}" "SE-001"
+
+# savia-env va despues del plazo: savia_deadline relanza el hook y, puesto antes, se ejecutaba dos veces.
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/savia-env.sh"
+export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 
 # Read hook input from stdin with explicit timeout
 savia_read_input 3 "SE-001"
