@@ -144,8 +144,6 @@ promesa al modelo, mediante el hook `permission-mode-gate.sh` (PreToolUse):
   Es el único juez de las órdenes de Bash, sin segundo filtro: si falta, falla,
   está vacío o cortado, o no responde a tiempo, el hook bloquea; para pasar, el
   juez tiene que salir con 0 y escribir el testigo `CONSULTA`.
-  El registro actual (`Edit|Write|Bash`) no envía `NotebookEdit` ni `MultiEdit`
-  al hook: en una sesión de Claude Code esas dos todavía no se bloquean.
   La lista, sus límites y cómo ampliarla (con prueba y por PR) están en SE-354.
 - `SAVIA_PERMISSION_MODE=full` (default) → sin cambios de comportamiento.
 

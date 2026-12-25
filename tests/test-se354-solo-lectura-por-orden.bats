@@ -457,3 +457,18 @@ copia() {
   todas 0 read-only 'git status'
   todas 2 read-only 'touch f'
 }
+
+@test "el registro envía al hook todas las herramientas de edición" {
+  run python3 - "$ROOT/.claude/settings.json" <<'EOF'
+import json, sys
+for grupo in json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]:
+    if any("permission-mode-gate.sh" in h.get("command", "") for h in grupo["hooks"]):
+        nombres = grupo["matcher"].split("|")
+        assert {"Bash", "Edit", "Write", "MultiEdit", "NotebookEdit"} <= set(nombres), nombres
+        break
+else:
+    raise SystemExit("hook sin registrar")
+EOF
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
