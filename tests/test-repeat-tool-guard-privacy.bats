@@ -231,3 +231,54 @@ PY
   [ "$(verdicts z1 "" "" "")" = "PPB" ]
   [ "$(mode_of "$ST")" = "700" ]
 }
+
+idle() { touch -d '2 hours ago' "$@"; } # fichero sin escrituras recientes: su sesión ya no lo usa
+
+@test "estados antiguos inactivos de otras sesiones: pierden la orden al escribir otra, sin borrarse" {
+  legacy "$ST/o1.pre.json" 2
+  cp "$ST/o1.pre.json" "$ST/o2.json"; cp "$ST/o1.pre.json" "$ST/o3.pre.json.tmp"
+  idle "$ST/o1.pre.json" "$ST/o2.json" "$ST/o3.pre.json.tmp"
+  before="$(stat -c %Y "$ST/o1.pre.json")"
+  pre otra
+  no_leak
+  [ -f "$ST/o2.json" ] && [ -f "$ST/o3.pre.json.tmp" ]
+  [ "$(stat -c %Y "$ST/o1.pre.json")" = "$before" ]
+  python3 - "$ST/o1.pre.json" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+assert sorted(s) == ["-", "otro-agente"] and all(c["count"] == 2 and c["tool"] == "Bash" and c["fp"] for c in s.values()), s
+PY
+}
+
+@test "estado antiguo inactivo convertido: con ventana vigente su tercera llamada sigue bloqueada" {
+  legacy "$ST/o4.pre.json" 2; idle "$ST/o4.pre.json"
+  post otra
+  no_leak
+  run pre o4
+  [ "$status" -eq 2 ]
+}
+
+@test "boundary: estado de otra sesión recién escrito (en uso) no se altera" {
+  legacy "$ST/u1.pre.json" 1
+  before="$(sha256sum < "$ST/u1.pre.json")"
+  pre otra
+  [ "$(sha256sum < "$ST/u1.pre.json")" = "$before" ]
+}
+
+@test "boundary: estado de otra sesión con su bloqueo tomado no se altera ni frena a quien escribe" {
+  legacy "$ST/u2.pre.json" 1; idle "$ST/u2.pre.json"
+  before="$(sha256sum < "$ST/u2.pre.json")"
+  run timeout 20 flock "$ST/u2.pre.lock" python3 "$GUARD" --mode pre --session otra --tool Bash --args "$CMD" --state-dir "$ST"
+  [ "$status" -eq 0 ]
+  [ "$(sha256sum < "$ST/u2.pre.json")" = "$before" ]
+}
+
+@test "error en un estado ajeno (JSON roto, forma inválida, enlace): intacto y sin cambiar el veredicto" {
+  mkdir -p "$ST"
+  echo '{{ "canonical"' > "$ST/r1.json"; echo '["canonical"]' > "$ST/r2.json"
+  legacy "$BATS_TEST_TMPDIR/diana" 1; ln -s "$BATS_TEST_TMPDIR/diana" "$ST/r3.json"
+  idle "$ST/r1.json" "$ST/r2.json" "$BATS_TEST_TMPDIR/diana"
+  before="$(cat "$ST/r1.json" "$ST/r2.json" "$BATS_TEST_TMPDIR/diana")"
+  [ "$(verdicts otra "$CMD" "$CMD" "$CMD")" = "PPB" ]
+  [ "$(cat "$ST/r1.json" "$ST/r2.json" "$BATS_TEST_TMPDIR/diana")" = "$before" ]
+}

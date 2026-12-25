@@ -47,6 +47,7 @@ DEFAULT_PREVIEW = 500
 PRE_REMIND_AT = 2
 PRE_BLOCK_AT = 3
 PRE_WINDOW_SECONDS = 600
+IDLE_SECONDS = 3600  # sin escrituras en este tiempo (o en --window, si es mayor): estado sin uso
 
 
 def safe_name(raw: str) -> str:
@@ -67,9 +68,12 @@ def build_block_message(tool: str, count: int) -> str:
     )
 
 
-def open_private_dir(path: str) -> None:
+def open_private_dir(path: str, idle: float | None = None) -> list[str]:
     """Crea el directorio de estado 0700, o le quita el acceso ajeno. Nunca añade permisos a la
-    propietaria (uno de solo lectura sigue sin poder escribirse) y no acepta un enlace."""
+    propietaria (uno de solo lectura sigue sin poder escribirse) y no acepta un enlace.
+
+    Con `idle`, además cierra los ficheros abiertos y devuelve los estados propios sin escrituras
+    en esos segundos. Es el único recorrido del directorio de cada llamada."""
     try:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         os.mkdir(path, 0o700)
@@ -79,17 +83,54 @@ def open_private_dir(path: str) -> None:
     st = os.lstat(path)
     if not stat.S_ISDIR(st.st_mode):
         raise OSError(f"{path}: el directorio de estado no es un directorio real")
-    if hasattr(os, "getuid"):
-        if st.st_mode & 0o077:
-            os.chmod(path, stat.S_IMODE(st.st_mode) & 0o700)
-        with os.scandir(path) as entries:
-            for entry in entries:
-                try:
-                    info = entry.stat(follow_symlinks=False)
-                    if stat.S_ISREG(info.st_mode) and info.st_mode & 0o077 and info.st_uid == os.getuid():
-                        os.chmod(entry.path, stat.S_IMODE(info.st_mode) & 0o700)
-                except FileNotFoundError:  # temporal de otro proceso ya renombrado
-                    pass
+    stale: list[str] = []
+    if not hasattr(os, "getuid"):
+        return stale
+    if st.st_mode & 0o077:
+        os.chmod(path, stat.S_IMODE(st.st_mode) & 0o700)
+    if idle is None:
+        return stale
+    with os.scandir(path) as entries:
+        for entry in entries:
+            try:
+                info = entry.stat(follow_symlinks=False)
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+                    continue
+                if info.st_mode & 0o077:
+                    os.chmod(entry.path, stat.S_IMODE(info.st_mode) & 0o700)
+                if entry.name.endswith((".json", ".json.tmp")) and time.time() - info.st_mtime > idle:
+                    stale.append(entry.path)
+            except FileNotFoundError:  # temporal de otro proceso ya renombrado
+                pass
+    return stale
+
+
+def scrub_idle(paths: list[str], key: bytes | None) -> None:
+    """Quita los argumentos en claro de estados antiguos que ya nadie usa: ni borra ni cambia
+    cuentas, marcas o fecha. Cualquier duda (ocupado, ilegible, cambiado) deja el fichero como
+    está; nunca altera el veredicto de la llamada en curso."""
+    if key is None:
+        return
+    for path in paths:
+        lock = None
+        try:
+            if ".pre.json" in path:  # el modo pre escribe con este bloqueo: si está tomado, se deja
+                import fcntl
+
+                flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+                lock = os.open(path[: path.rindex(".json")] + ".lock", flags, 0o600)
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            before = os.lstat(path)
+            state = load_state(path)
+            if not all(isinstance(c, dict) for c in state.values()):
+                continue
+            if any(isinstance(c.get("canonical"), str) for c in state.values()):
+                save_state(path, scrub(state, key), unchanged=before)
+        except Exception:  # es limpieza: el fichero queda como estaba
+            pass
+        finally:
+            if lock is not None:
+                os.close(lock)
 
 
 def load_keys(state_dir: str, create: bool = True) -> bytes | None:
@@ -155,7 +196,7 @@ def run_pre(args, exclude: set) -> int:
     key = args.agent or "-"
     now = time.time()
     try:
-        open_private_dir(args.state_dir)
+        stale = open_private_dir(args.state_dir, max(args.window, IDLE_SECONDS))
         flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
         with os.fdopen(os.open(base + ".lock", flags, 0o600), "w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -171,6 +212,7 @@ def run_pre(args, exclude: set) -> int:
             state[key] = seal({"tool": args.tool, "count": count, "ts": now}, canonical, secret)
             if not save_state(base + ".json", state):
                 raise OSError("no se pudo escribir el estado")
+            scrub_idle(stale, secret)
     except Exception as exc:  # fail-closed: sin contador persistido no hay guard
         print(
             "\n[loop-guard] BLOQUEADO: no puedo guardar el estado del contador de repeticiones "
@@ -226,8 +268,11 @@ def load_state(path: str) -> dict:
         return {}
 
 
-def save_state(path: str, state: dict) -> bool:
-    """Persiste el estado; devuelve False si no pudo (el modo pre lo trata como fallo cerrado)."""
+def save_state(path: str, state: dict, unchanged: os.stat_result | None = None) -> bool:
+    """Persiste el estado; devuelve False si no pudo (el modo pre lo trata como fallo cerrado).
+
+    Con `unchanged` (estado de otra sesión) conserva la fecha y no reemplaza un fichero que haya
+    cambiado desde esa lectura."""
     tmp = None
     try:
         open_private_dir(os.path.dirname(path) or ".")
@@ -235,6 +280,12 @@ def save_state(path: str, state: dict) -> bool:
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(state, fh, ensure_ascii=False)
+        if unchanged is not None:
+            os.utime(tmp, ns=(unchanged.st_atime_ns, unchanged.st_mtime_ns))
+            now = os.lstat(path)
+            if (now.st_ino, now.st_mtime_ns) != (unchanged.st_ino, unchanged.st_mtime_ns):
+                os.unlink(tmp)
+                return False
         os.replace(tmp, path)
         return True
     except OSError:
@@ -313,10 +364,10 @@ def main() -> int:
 
     canonical = canonicalize_args(args.args)
 
-    secret = None
+    secret, stale = None, []
     if not args.no_persist:
         try:
-            open_private_dir(args.state_dir)
+            stale = open_private_dir(args.state_dir, max(args.window, IDLE_SECONDS))
             secret = load_keys(args.state_dir)
         except OSError:
             pass  # save_state volverá a fallar; el modo post nunca bloquea
@@ -332,6 +383,7 @@ def main() -> int:
         state = scrub(state, secret)
         state[key] = seal(chain, canonical, secret)
         save_state(state_path, state)
+        scrub_idle(stale, secret)
 
     if hit_threshold:
         first = chain["count"] == thresholds[0]
