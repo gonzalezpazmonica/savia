@@ -9,12 +9,14 @@ Ante cualquier duda la orden sale intacta, y el guard la juzga entera:
   - no se puede analizar (comillas sin cerrar, `$'…'`…), o lleva heredoc, sustitución de proceso, subshell
     o `case`;
   - cambia el estado del shell: asignaciones, o cualquier palabra reservada u orden interna fuera de
-    SHELL_SAFE (`exec`, `hash`, `export`, `eval`, `{`, `if`, `function`…), o `printf -v`;
-  - argv0 no literal.
+    SHELL_SAFE (`exec`, `hash`, `export`, `eval`, `{`, `if`, `function`, `test`, `[`, `wait`…);
+  - argv0 no literal;
+  - lleva una expansión que puede recuperar el texto enmascarado (`$_`, `$(…)`, cualquier variable fuera de
+    ENV_NAMES), una llave sin comillas (`{-v,x}`, `{v[i]}>f`) o una continuación de línea (`$\\⏎_`);
+  - `printf` asigna (`-v`, `%n`), o `rg`/`printf` reciben un comodín sin comillas.
 Dentro de una orden así de simple, solo se enmascara una búsqueda cuando ella y todo lo que recibe su salida
 (el resto de la tubería, hacia la derecha) es de DATA y no la redirige a un fichero. Lo que va antes en la
-tubería no ve ese texto y se juzga como estaba, igual que el resto de la orden. Una palabra con expansiones
-(`"$x"`, `"$(…)"`) no se enmascara.
+tubería no ve ese texto y se juzga como estaba, igual que el resto de la orden.
 
 Reutiliza el lexer de git_op_targets.py. Sin dependencias externas; sin red.
 """
@@ -37,7 +39,12 @@ echo enable eval exec exit export false fc fg getopts hash help history jobs kil
 popd printf pushd pwd read readarray readonly return set shift shopt source suspend test times trap true
 type typeset ulimit umask unalias unset wait
 """.split())
-SHELL_SAFE = {"cd", "echo", "printf", "true", "false", "pwd", "test", "[", ":", "wait", "exit"}
+# `test -v`, `[ -v` y `wait -p` evalúan el subíndice de su argumento, que puede ejecutar texto anterior (`$_`).
+SHELL_SAFE = {"cd", "echo", "printf", "true", "false", "pwd", ":", "exit"}
+# Variables del entorno cuyo valor no depende de la propia orden.
+ENV_NAMES = {"HOME", "PWD", "OLDPWD", "TMPDIR", "USER", "CLAUDE_PROJECT_DIR"}
+QUOTED = re.compile(r'''\\.|'[^']*'|"(?:\\.|[^"\\])*"''', re.S)
+PRINTF_ASSIGNS = re.compile(r"%[-+ #0'*.0-9hjlLtz]*n")
 PLAIN_NAME = re.compile(r"[A-Za-z0-9_./+-]+")
 # `rg` ejecuta el programa que le den estas opciones.
 RG_RUNS = ("--pre", "--hostname-bin")
@@ -50,8 +57,11 @@ def _commands(command):
         tokens = shell.lex(command, spans)
     except shell.ParseError:
         return None
+    for token in tokens:
+        if token[0] == "word" and any(k == "sub" or (k == "var" and v not in ENV_NAMES) for k, v in token[1]):
+            return None
     pipes, pipe = [], []
-    cur = {"words": [], "spans": [], "writes": False}
+    cur = {"words": [], "spans": [], "writes": False, "globs": False}
     index, redir, last = 0, None, None
     for token in tokens + [("op", ";")]:
         # `a |⏎ b` sigue siendo una tubería: el salto tras `|` no la corta.
@@ -63,6 +73,10 @@ def _commands(command):
             text = shell.expand(token[1], shell.Ctx(shell.UNKNOWN, shell.UNKNOWN))
             span = spans[index]
             index += 1
+            bare = QUOTED.sub("", command[span[0]:span[1]]).replace("${", "")
+            if "{" in bare:
+                return None
+            cur["globs"] = cur["globs"] or any(ch in bare for ch in "*?[")
             if redir is None:
                 cur["words"].append(text)
                 cur["spans"].append(span)
@@ -78,7 +92,7 @@ def _commands(command):
                 return None
             if cur["words"] or cur["writes"]:
                 pipe.append(cur)
-            cur, redir = {"words": [], "spans": [], "writes": False}, None
+            cur, redir = {"words": [], "spans": [], "writes": False, "globs": False}, None
             if token[1] not in ("|", "|&") and pipe:
                 pipes.append(pipe)
                 pipe = []
@@ -87,22 +101,27 @@ def _commands(command):
     return pipes
 
 
-def _keeps_shell(words):
-    """La orden no cambia qué ejecutan las demás ni a dónde escriben."""
+def _keeps_shell(c):
+    """La orden no cambia qué ejecutan las demás ni a dónde escriben, ni ejecuta texto anterior."""
+    words = c["words"]
     if not words:
         return True
     head = words[0]
     # Un nombre con llaves, comodines o corchetes puede expandirse a otra cosa (`{exec,}`).
     if head is None or shell.ASSIGN_RE.match(head) or not (head in SHELL_WORDS or PLAIN_NAME.fullmatch(head)):
         return False
-    if head == "printf" and any(w is None or w.startswith("-v") for w in words[1:]):
+    if head in ("rg", "printf") and c["globs"]:  # un comodín puede convertirse en `--pre=…` o `-v`
+        return False
+    if head == "printf" and any(w is None or w.startswith("-v") or PRINTF_ASSIGNS.search(w) for w in words[1:]):
         return False
     return head not in SHELL_WORDS or head in SHELL_SAFE
 
 
 def mask(command):
+    if "\\\n" in command:
+        return command
     pipes = _commands(command)
-    if pipes is None or not all(_keeps_shell(c["words"]) for p in pipes for c in p):
+    if pipes is None or not all(_keeps_shell(c) for p in pipes for c in p):
         return command
     cut = []
     for pipe in pipes:

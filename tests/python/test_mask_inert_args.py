@@ -19,7 +19,12 @@ class Mask(unittest.TestCase):
                     'exec >f; echo "a;b"', '{ echo "a;b"; } | sh', 'x=1; grep "a;b" f',
                     'grep "a;b" <(ls)', 'echo "a;b" |\nsh', 'echo "a;b" | # nota\n\nsh', 'echo "a;b" |&\n sh',
                     '{exec,} >f; echo "a;b"', '> f echo "a;b"', '3>f echo "a;b" >&3', 'echo "a;b" 1<>f',
-                    'a[0]=1; grep "a;b" f','echo $\'a\' "b;c"', 'grep "a;b'):
+                    'a[0]=1; grep "a;b" f','echo $\'a\' "b;c"', 'grep "a;b',
+                    "echo 'a;b'; [ -v 'z[_]' ]", "echo 'a;b'; test -v 'z[_]'", "echo 'a;b'; wait -p v",
+                    "echo 'a;b'; : {z[_]}>/dev/null", "printf {-v,x} 'a;b'", "rg {--pre,sh} 'a;b'",
+                    "rg --pr? 'a;b'", "printf 'x%n' PATH 'a;b'", 'echo "a;b"; sh -c "$_"',
+                    'echo "a;b"; sh -c "${!x}"', 'echo "a;b" $((_))', 'echo "a;b" `true`',
+                    'echo "a;b"; sh -c "$\\\n_"'):
             with self.subTest(cmd=cmd):
                 self.assertEqual(mask(cmd), cmd)
 

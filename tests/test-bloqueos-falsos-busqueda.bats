@@ -105,6 +105,29 @@ pasan_todas() {
     'cat <<EOF | bash'$'\n''echo "a"; rm -rf x'$'\n''EOF'
 }
 
+@test "block: texto entrecomillado que un test, un descriptor, una llave o \$_ volverían a ejecutar" {
+  bloquea_todas \
+    "echo 'a[\$(rm -rf x)]'; [ -v 'z[_]' ]" \
+    "echo 'a[\$(rm -rf x)]'; test -v 'z[_]'" \
+    "echo 'a[\$(rm -rf x)]'; : {z[_]}>/dev/null" \
+    "echo 'a[\$(rm -rf x)]'; : & wait -p 'z[_]' -n" \
+    "printf {-v,'z[\$(rm -rf x)]'} y" \
+    "rg {--pre,sh} 'a; rm -rf x' f" \
+    "rg --pr? 'a; rm -rf x' f" \
+    "printf 'x%n' PATH; grep 'a; rm -rf x' f" \
+    'echo "true; rm -rf x"; sh -c "$_"' \
+    'echo "true; rm -rf x"; sh -c "${_}"' \
+    $'echo "true; rm -rf x"; sh -c "$\\\n_"' \
+    'echo "true; rm -rf x"; sh -c "$BASH_COMMAND"' \
+    'echo "true; rm -rf x"; sh -c "$(echo $_)"'
+}
+
+@test "las variables del entorno no impiden buscar un texto" {
+  pasan_todas \
+    'cd "$HOME" && grep -rn "a|rm -rf b" .' \
+    'grep -n "a|rm -rf b" "$PWD/f"'
+}
+
 @test "fail-closed: lo que no se puede analizar sigue bloqueado" {
   bloquea_todas \
     'grep "a; rm -rf x' \
