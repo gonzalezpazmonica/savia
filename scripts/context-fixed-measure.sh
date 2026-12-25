@@ -20,6 +20,10 @@
 #                 (los que declaran `paths:` son condicionales: no cuentan y se declaran) y CLAUDE.local.md; agents-md-usuario en opencode. Dos métodos:
 #                 caracteres / 4 y el proxy calibrado caracteres / 2,2 (error −3,0 %..+5,1 % frente al
 #                 proveedor). Sin gate: la parte local cambia por máquina.
+#   --first-turn  tokens reales del primer turno de las últimas sesiones de Claude Code (contadores de
+#                 uso), por modelo y por componente. Solo lee transcripciones locales: ni contenido, ni
+#                 rutas, ni identificadores. `--last N` (40), `--all-projects`, `--json`.
+#                 Método en scripts/lib/context_first_turn.py. Sin gate.
 # Opciones:
 #   --entry claude|opencode   punto de entrada. Por defecto claude. opencode mide los ficheros de
 #                 `instructions` de opencode.json (lo que OpenCode carga) con sus @imports como cota
@@ -44,6 +48,14 @@ set -uo pipefail
 ROOT="${CONTEXT_FIXED_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 BASELINE_DIR="${CI_BASELINE_DIR:-$ROOT/.ci-baseline}"
 FIXTURE="${CONTEXT_FIXED_FIXTURE:-$ROOT/tests/fixtures/context-fixed/turn.json}"
+
+# --first-turn tiene sus propias opciones: se delega entero.
+if [[ " $* " == *" --first-turn "* ]]; then
+  args=()
+  for a in "$@"; do [[ "$a" == --first-turn ]] || args+=("$a"); done
+  command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 no disponible" >&2; exit 1; }
+  exec python3 -I "$(dirname "${BASH_SOURCE[0]}")/lib/context_first_turn.py" --root "$ROOT" "${args[@]}"
+fi
 
 MODE=""; ENTRY="claude"; ENTRY_SET=0; CHECK=0; JSON=0
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"; }
