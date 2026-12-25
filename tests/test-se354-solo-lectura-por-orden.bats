@@ -1,10 +1,11 @@
 #!/usr/bin/env bats
-# SE-354: en solo lectura cada orden de la línea se juzga por separado.
-# Los casos se ejecutan en un directorio temporal; el hook solo lee la orden.
+# SE-354: en solo lectura solo pasan las consultas de la lista; todo lo demás se bloquea.
+# Los casos se ejecutan en un directorio temporal; ni el hook ni el juez ejecutan la orden.
 
 setup() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   HOOK="$ROOT/.claude/hooks/permission-mode-gate.sh"
+  JUDGE="$ROOT/scripts/lib/readonly_command_judge.py"
   cd "$BATS_TEST_TMPDIR"
 }
 
@@ -12,6 +13,8 @@ veredicto() { # modo orden → exit del hook
   python3 -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.argv[1]}}))' "$2" \
     | SAVIA_PERMISSION_MODE="$1" bash "$HOOK" >/dev/null 2>&1
 }
+
+juez() { printf '%s' "$1" | python3 -I "$JUDGE"; }
 
 todas() { # exit-esperado modo orden...
   local want="$1" mode="$2" c rc bad=0
@@ -23,107 +26,188 @@ todas() { # exit-esperado modo orden...
   return $bad
 }
 
-@test "solo lectura: una consulta no exime a la orden encadenada" {
+juzga() { # «pasa»|«bloquea» orden...
+  local want="$1" c rc bad=0
+  shift
+  for c in "$@"; do
+    rc=0; juez "$c" >/dev/null 2>&1 || rc=$?
+    if [[ $want == bloquea ]]; then
+      [[ $rc -eq 3 || $rc -eq 4 ]] || { printf 'exit %s (debía bloquear): %q\n' "$rc" "$c"; bad=1; }
+    else
+      [[ $rc -eq 0 ]] || { printf 'exit %s (debía pasar): %q\n' "$rc" "$c"; bad=1; }
+    fi
+  done
+  return $bad
+}
+
+# ── Consultas legítimas habituales ───────────────────────────────────────────
+
+@test "pasan: consultas de git" {
+  juzga pasa \
+    'git status' 'git status --short --branch' 'git status --porcelain=v1 -uall' \
+    'git log --oneline -20' 'git log -5 --stat' 'git log -n 3 --format="%h %s"' \
+    'git log --since=2.days --author=ana --grep=fix -i' 'git log origin/main..HEAD --oneline' \
+    'git diff' 'git diff --cached --stat' 'git diff main...HEAD --name-only' 'git diff HEAD~1 -U5 -- src' \
+    'git show HEAD' 'git show HEAD:docs/a.md' 'git branch' 'git branch -a -vv' 'git branch --show-current' \
+    'git branch --contains HEAD' 'git tag -l "v1*"' 'git remote -v' 'git remote get-url origin' \
+    'git rev-parse --abbrev-ref HEAD' 'git rev-list --count main..HEAD' 'git ls-files -m' \
+    'git ls-tree -r --name-only HEAD' 'git blame -L 1,20 a.py' 'git merge-base HEAD origin/main' \
+    'git stash list' 'git stash show -p' 'git worktree list' 'git config --get user.name' \
+    'git config --list --show-origin' 'git reflog -5' 'git describe --tags --always' \
+    'git grep -n patron -- src' 'git cat-file -p HEAD' 'git -C /tmp/d --no-pager log -1' \
+    'git check-ignore -v a.log' 'git shortlog -sn' 'git --version'
+}
+
+@test "pasan: ficheros y texto" {
+  juzga pasa \
+    'ls' 'ls -la docs' 'ls *.md' 'cat a.txt' 'cat "$HOME/a" "${PWD}/b"' 'head -50 a' 'tail -n 20 a' \
+    'wc -l a b' 'grep -rn "def main" src' 'grep -E "a|b" a' "grep 'fin\$' a" 'rg -n foo src' \
+    'rg -i -g "*.py" -A3 foo' 'rg --files' "find . -name '*.py' -type f" 'find docs -maxdepth 2 -mtime -7' \
+    "sed -n '1,120p' a" 'sed -n 5p a' 'sort a | uniq -c | sort -rn' 'cut -d: -f1 a' 'tr a b < a' \
+    'jq -r ".a[]" a.json' 'diff -u a b' 'stat a' 'du -sh docs' 'df -h' 'file a' 'tree -L 2' \
+    'sha256sum a' 'date +%Y%m%d' 'date -u -d yesterday +%F' 'which git' 'pwd' 'echo hola' \
+    'test -f a && cat a' '[ -d docs ] || echo falta' 'python3 --version' 'ps aux'
+}
+
+@test "pasan: GitHub en consulta" {
+  juzga pasa \
+    'gh pr view 12' 'gh pr view 12 --json title,state -q .state' 'gh pr list --state open -L 20' \
+    'gh pr diff 12 --name-only' 'gh pr checks 12' 'gh pr status' 'gh issue view 3 --comments' \
+    'gh issue list --label bug' 'gh run list --limit 5 --branch main' 'gh run view 9 --log-failed' \
+    'gh repo view --json defaultBranchRef' 'gh release list' 'gh workflow list' 'gh search prs foo' \
+    'gh auth status' 'gh --version'
+}
+
+@test "pasan: órdenes compuestas y redirecciones inocuas" {
+  juzga pasa \
+    'git status && git diff' 'git log --oneline | head -5' 'ls -la; cat a | grep x | wc -l' \
+    'rg -n foo src || echo nada' 'ls 2>/dev/null; git status 2>&1' 'cat a >/dev/null' \
+    'cd docs && ls' '(cd docs && git status)' 'git log --format="%h > %s" -3' 'ls # rm x' \
+    'gh pr view 12 2>/dev/null | head' $'git status\ngit diff --stat' $'gh pr list \\\n  --state open' \
+    $'cat <<\'EOF\' | wc -l\nrm x\nEOF' 'grep x <<< "git push"' 'git log @{u}..HEAD' 'git stash show stash@{0}'
+}
+
+@test "pasan también por el hook completo" {
+  todas 0 read-only \
+    'git status' 'git log --oneline -5' 'git diff main...HEAD | wc -l' 'git show HEAD:a' 'ls -la' \
+    'cat a | grep x' 'rg -n foo src' 'gh pr view 12' "find . -name '*.py'" 'cd d && git status'
+}
+
+# ── Lo que se bloquea ────────────────────────────────────────────────────────
+
+@test "bloquean: órdenes fuera de la lista" {
+  juzga bloquea \
+    'rm x' 'mv a b' 'cp a b' 'touch f' 'mkdir d' 'chmod +x a' 'ln -s a b' 'tee f' 'dd if=a of=b' \
+    'truncate -s 0 a' 'awk "{print}" a' 'python3 a.py' 'python3 -c "print(1)"' 'node -e 1' 'bash a.sh' \
+    'bash -n a.sh' 'sh -c ls' './a.sh' '/bin/ls' 'make' 'npm install' 'pip install x' 'curl -s u' \
+    'wget u' 'tar -xf a' 'kill 1' 'busybox rm a' 'trap "rm a" EXIT' 'export A=1' 'printf -v a x' \
+    'read a' 'less a' 'open a' 'apply_patch x'
+}
+
+@test "bloquean: opciones que escriben o ejecutan en una consulta" {
+  juzga bloquea \
+    'find . -delete' 'find . -exec rm {} ;' 'find . -ok rm {} +' 'find . -fprint f' 'find . -fls f' \
+    'sort -o f a' 'sort -ro f a' 'sort --output=f a' 'sort --compress-prog=x a' 'uniq a b' \
+    'sed -i s/a/b/ a' "sed -n 'w f' a" "sed -n '1e id' a" 'sed s/a/b/ a' 'sed -n -i 1p a' \
+    'rg --pre x foo' 'rg --hostname-bin x foo' 'rg -z foo' 'tree -o f' 'tree -R -H .' 'file -C -m a' \
+    'date -s 2020-01-01' 'date 010100002020' 'test -v a' 'find . *' 'sort *' 'find . -name x -o -delete'
+}
+
+@test "bloquean: git que modifica, se configura o llama programas" {
+  juzga bloquea \
+    'git push' 'git commit -m x' 'git merge x' 'git fetch' 'git pull' 'git checkout main' 'git switch x' \
+    'git reset --hard' 'git restore a' 'git clean -fd' 'git stash' 'git stash pop' 'git add a' 'git rm a' \
+    'git branch nueva' 'git branch -D x' 'git tag v1' 'git tag -d v1' 'git remote add o u' \
+    'git config user.name x' 'git config --unset a.b' 'git worktree add d' 'git reflog expire --all' \
+    'git log --output=f' 'git diff --output f' 'git diff --ext-diff' 'git show --textconv' \
+    'git log --show-signature' 'git grep -O x' 'git grep --open-files-in-pager=x y' \
+    'git -c core.pager=x log' 'git -c alias.s=!x s' 'git --config-env=core.pager=X log' \
+    'git --exec-path=d log' 'git --git-dir=d log' 'git -p log' 'git log --outp=f' 'git st' \
+    'git update-ref a b' 'git ls-remote ext::x' 'git cat-file --filters HEAD:a'
+}
+
+@test "bloquean: GitHub que escribe o abre programas" {
+  juzga bloquea \
+    'gh pr create' 'gh pr merge 1' 'gh pr comment 1 -b x' 'gh pr checkout 1' 'gh pr view 1 --web' \
+    'gh pr view 1 -w' 'gh pr list -cw' 'gh issue close 1' 'gh run rerun 1' 'gh run download 1' \
+    'gh api repos/a/b' 'gh auth status --show-token' 'gh auth token' 'gh alias set a b' \
+    'gh extension install x' 'gh repo clone a/b'
+}
+
+@test "bloquean: redirecciones a fichero" {
+  juzga bloquea \
+    'git log > f' 'cat a >> f' 'git diff &> f' 'ls >| f' 'git status 2> f' 'git log >& f' \
+    'cat a <> f' 'ls > "$HOME/f"' 'ls >/dev/null >f' 'cat < /dev/tcp/h/80' 'ls {v}>/dev/null' \
+    "grep '[[' a; git log > f" "echo '[[' ; git log > f" 'echo [[ ; git log > f' "ls '[[' > f"
+}
+
+@test "bloquean: sustituciones, variables, asignaciones y expansiones" {
+  juzga bloquea \
+    'echo $(git log -1)' 'ls `ls`' 'cat "$(ls)"' 'diff <(ls) y' 'cat >(ls)' 'echo $((1+1))' \
+    'echo ${V:-a}' 'echo "$V"' '$CMD x' 'git $SUB' 'sort $OPTS a' 'ls; X=1' 'PAGER=x git log' \
+    'GIT_EXTERNAL_DIFF=x git diff' 'PATH=. ls' $'sort $\'\\x2do\' f a' 'sort $"-o" f a' \
+    'sort {-o,f} a' 'find . {-delete,-print}' $'echo $\\\n(rm x)' '((1<<2))'
+}
+
+@test "bloquean: envoltorios, intérpretes, funciones y estructuras de control" {
+  juzga bloquea \
+    'sudo ls' 'env ls' 'env' 'command ls' 'builtin cd d' 'exec ls' 'nohup ls' 'setsid ls' 'time ls' \
+    'timeout 5 ls' 'nice ls' 'ionice ls' 'stdbuf -oL cat a' 'flock l ls' 'ls | xargs rm' \
+    'eval ls' 'source a' '. a' 'alias ls=rm' 'function g { ls; }' 'ls() { rm a; }; ls' \
+    'ls () (rm a)' 'for f in a; do cat a; done' 'if ls; then rm a; fi' 'while true; do ls; done' \
+    '{ ls; }' '! ls' '[[ -f a ]]' 'case a in a) ls;; esac' 'coproc ls' 'ls &'
+}
+
+# Casos de las revisiones anteriores de esta pieza: siguen bloqueados.
+@test "bloquean: casos de las revisiones anteriores" {
   todas 2 read-only \
     'git log -1; rm -f x' 'git status && mv a b' 'git diff || git commit -m x' \
-    'git log | tee y && cp a b' 'git status & rm x' 'ls; git push origin x' \
-    'cat a |& rm x' 'git status
-rm x' 'mv a b # git status'
+    'git log | tee y && cp a b' 'git status & rm x' 'ls; git push origin x' 'cat a |& rm x' \
+    $'git status\nrm x' 'mv a b # git status' '(git status; rm x)' '{ git log; mv a b; }' \
+    'git log -1 ${V:-$(rm x)}' 'bash -c "git status; rm x"' 'eval "git status; rm x"' \
+    'git status; sudo rm x' 'ls; env A=1 mv a b' 'ls | xargs rm' 'git log -1; /bin/rm x' \
+    'if git status; then rm x; fi' 'git status; git -C d commit -m x' 'ls; flock l -c "rm x"' \
+    $'bash <<EOF\ngit status; rm x\nEOF' 'git status; time -p rm a' 'git status; time { rm a; }' \
+    'git status; function g() { rm a; }; g' 'git status; coproc N { rm a; }; wait' \
+    "bash +n -c 'rm a'" "bash -n -i -c 'rm a'" "bash --rcfile /dev/stdin -i -c ls <<< 'rm a'" \
+    "bash /dev/stdin <<< 'rm a'" "echo 'rm a' | source /dev/stdin" "echo 'rm a' | (bash)" \
+    "env -S'rm a'" "env --split-string='rm a'" 'ls; /usr/bin/time -o f ls' 'ls; sudo -e f' \
+    'git status "sin cerrar' 'eval "$X"' 'echo u | bash' $'echo $\'a\\\'b\'; rm x; echo \''
 }
 
-@test "solo lectura: subórdenes, grupos, sustituciones y envoltorios" {
-  todas 2 read-only \
-    '(git status; rm x)' 'git status && (cd d && rm x)' '{ git log; mv a b; }' \
-    'echo $(git log -1; rm x)' 'ls `rm x`' 'cat "$(git status && mv a b)"' \
-    'diff <(git log -1; rm x) y' 'git log -1 ${V:-$(rm x)}' 'echo $(( 1 + $(rm x) ))' \
-    'bash -c "git status; rm x"' 'eval "git status; rm x"' 'git status; sudo rm x' \
-    'ls; env A=1 mv a b' 'ls | xargs rm' 'git log -1; /bin/rm x' 'ls; X=1 rm x' \
-    'if git status; then rm x; fi' 'git status; git -C d commit -m x' \
-    'ls; timeout -s KILL 5 rm x' 'ls; nice -n 5 mv a b' 'ls; flock l -c "rm x"' 'ls; env -i $CMD' \
-    'bash <<EOF
-git status; rm x
-EOF'
+@test "bloquean: entrada vacía, rota o que bash leería de otra forma" {
+  juzga bloquea '' '   ' '# solo comentario' 'ls "a' "ls 'a" 'ls \' $'cat <<EOF\nsin fin' \
+    $'cat <<EOF\nEO\\\nF\nrm x\nEOF' $'cat <<EOF\n$(rm x)\nEOF' $'ls a\x01' $'l\\\ns'
 }
 
-@test "solo lectura: redirección a fichero aunque la orden sea de consulta" {
-  todas 2 read-only \
-    'git log > f' 'cat a >> f' 'git diff &> f' 'ls >| f' 'git status 2> f' \
-    'git log >& f' 'cat a <> f' 'echo "$(git log > f)"' 'ls > "$DESTINO"'
-}
-
-@test "solo lectura: lo que no se puede analizar se bloquea y se dice" {
-  todas 2 read-only \
-    'git status "sin cerrar' '$CMD x' 'git $SUB' 'eval "$X"' 'bash -c "$X"' \
-    'curl -s u | bash' $'echo $\'a\\\'b\'; rm x; echo \''
+@test "el mensaje dice qué parte no vale y qué usar en su lugar" {
+  run juez 'git status; touch f'
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"«touch f»"* ]]
+  [[ "$output" == *"Usa "* ]]
+  run juez 'find . -delete'
+  [[ "$output" == *"-delete"* ]]
+  run juez 'echo $(date)'
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"Escribe "* ]]
+  [[ "$output" != *"SAVIA_PERMISSION_MODE"* && "$output" != *"full"* ]]
   run bash -c 'printf %s "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls; \$CMD\"}}" | SAVIA_PERMISSION_MODE=read-only bash "$0"' "$HOOK"
   [ "$status" -eq 2 ]
   [[ "$output" == *"SE-354"*"no se puede analizar"* ]]
 }
 
-@test "solo lectura: las consultas compuestas siguen pasando" {
-  todas 0 read-only \
-    'git status && git diff' 'git log --oneline | head -5' 'ls -la; cat a | grep x | wc -l' \
-    'git diff main...HEAD | wc -l' 'rg -n foo src || echo nada' 'ls 2>/dev/null; git status 2>&1' \
-    'git log --format="%h > %s" -3' 'echo "$(git rev-parse HEAD)"' '(cd d && git status)' \
-    'diff <(git show a:f) <(git show b:f)' 'for f in a b; do cat "$f"; done' \
-    '[[ -f a ]] && cat a' 'N=$(ls | wc -l); echo $N' '"$ROOT/scripts/roadmap.sh" current' \
-    'bash scripts/validate-ci-local.sh --quick' 'git -C d status; git -C d log -1' \
-    'ls | xargs -I{} basename {}' 'timeout 9 bun test "$f"; ls' 'env A=1 sort "$f" | head'
-}
-
-@test "solo lectura: un [[ como argumento no exime las redirecciones siguientes" {
-  todas 2 read-only \
-    "grep '[[' a; git log > f" "echo '[[' ; git log > f" 'echo [[ ; git log > f' \
-    "ls '[[' > f"
-}
-
-@test "solo lectura: lo que sigue a time, function o coproc se juzga" {
-  todas 2 read-only \
-    'git status; time -p rm a' 'git status; time -- rm a' 'git status; time { rm a; }' \
-    'git status; time ! rm a' 'git status; function g { rm a; }; g' \
-    'git status; function g() { rm a; }; g' 'git status; coproc N { rm a; }; wait' \
-    'git status; coproc rm a' 'git status; coproc N while true; do rm a; done' \
-    'git status; time -x ls' 'ls; eval -- "rm a"'
-}
-
-@test "solo lectura: opciones y entradas de un shell no esconden la orden" {
-  todas 2 read-only \
-    "bash +n -c 'rm a'" "bash -n +n -c 'rm a'" "bash -n +o noexec -c 'rm a'" \
-    "bash -n -i -c 'rm a'" "bash --rcfile /dev/null -c 'rm a'" \
-    "bash --init-file /dev/null -c 'rm a'" "bash --rcfile /dev/stdin -i -c ls <<< 'rm a'" \
-    "bash -eo pipefail -c 'rm a'" "bash /dev/stdin <<< 'rm a'" "echo 'rm a' | bash /dev/stdin" \
-    "source /dev/stdin <<< 'rm a'" ". /dev/fd/0 <<< 'rm a'" "echo 'rm a' | source /dev/stdin" \
-    "bash /proc/self/fd/0 <<< 'rm a'" "echo 'rm a' | (bash)" "echo 'rm a' | xargs -0 bash -c" \
-    "bash --opcion-nueva -c ls" "bash -Z -c ls"
-}
-
-@test "solo lectura: opciones de envoltorio pegadas o desconocidas" {
-  todas 2 read-only \
-    "env -S'rm a'" "env -iS'rm a'" "env --split-string='rm a'" "ls; flock l -c'rm a'" \
-    'ls; sudo --opcion-nueva ls' 'ls; env -Z ls' 'ls; timeout --rara 5 ls' \
-    'ls; /usr/bin/time -o f ls' 'ls; sudo -e f'
-}
-
-@test "solo lectura: las formas legítimas de esas opciones siguen pasando" {
-  todas 0 read-only \
-    'time ls' 'time -p git log -1' 'function g { ls; }; g' 'coproc cat a' \
-    'bash -n a.sh' 'bash --norc --noprofile -c "git status"' 'bash -eo pipefail a.sh' \
-    'bash -euo pipefail -c "ls"' 'bash --version' "bash /dev/stdin <<< 'git status'" \
-    'env -i -u X ls' "env -S'ls -la'" 'ls | xargs -0r grep x' 'ls | xargs -n1 -P4 cat' \
-    'timeout -k 5 -sKILL 9 ls' 'timeout --preserve-status 9 ls' 'nice -5 ls' \
-    'stdbuf -oL cat a' 'ionice -c3 ls' 'sudo -n -u root ls' 'sudo -E ls' 'command -v rm' \
-    'setsid -w ls' 'flock -n l ls'
-}
-
-@test "solo lectura: una palabra muy larga no dispara el coste del análisis" {
-  # Margen amplio: en coste lineal tarda menos de 1 s; en cuadrático, minutos.
-  run bash -c 'python3 -c "print(\"ls \" + \"a\" * 3145728)" | timeout 60 python3 -I "$0"' \
-    "$ROOT/scripts/lib/readonly_command_judge.py"
-  [ "$status" -eq 0 ]
+@test "tiempo: una orden muy larga no dispara el coste del análisis" {
+  # Margen amplio: en coste lineal tarda segundos; en cuadrático, minutos.
+  local forma
+  for forma in '"ls " + "a" * 3145728' '"ls " + "a " * 1048576' '"ls; " * 100000' '"cat " + chr(34) + "x" * 3145728 + chr(34)'; do
+    run bash -c 'python3 -c "print($1)" | timeout 60 python3 -I "$0"' "$JUDGE" "$forma"
+    echo "$forma → $status"
+    [ "$status" -eq 0 ]
+  done
 }
 
 @test "full: nada cambia" {
-  todas 0 full 'git log -1; rm -f x' 'git log > f' '$CMD x' 'git status "sin cerrar'
+  todas 0 full 'git log -1; rm -f x' 'git log > f' '$CMD x' 'git status "sin cerrar' 'touch f'
 }
 
 @test "solo lectura: sin el analizador, bloquea" {
