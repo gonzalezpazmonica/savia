@@ -25,7 +25,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/analysis-deadline.sh" 2>/dev/null || 
 savia_deadline "${BASH_SOURCE[0]}" "SE-354"
 
 # Tools de mutación — denegadas por diseño en read-only
-MUTATION_TOOLS="Write|Edit|MultiEdit|apply_patch|create_file|modify_file"
+MUTATION_TOOLS="Write|Edit|MultiEdit|NotebookEdit|apply_patch|create_file|modify_file"
 
 # ── Leer entrada PreToolUse (JSON) ────────────────────────────────────────────
 savia_read_input 2 "SE-354"
@@ -71,12 +71,14 @@ fi
 # ── Verificación 2: Bash con comando de mutación ──────────────────────────────
 if [[ "$TOOL_NAME" == "Bash" ]]; then
   # Cada orden se juzga por separado contra la lista de consultas; cualquier fallo del
-  # analizador bloquea.
+  # analizador bloquea. Salir con 0 no basta: un juez vacío o cortado también sale con 0,
+  # así que solo pasa si además escribe exactamente su testigo.
   JUDGE="$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/readonly_command_judge.py"
   VERDICT=$(printf '%s' "$TOOL_INPUT" | python3 -I "$JUDGE" 2>/dev/null)
-  case $? in
-    0) ;;
-    3) echo "BLOQUEADO [SE-354]: comando de mutación en sesión read-only: $VERDICT" >&2; exit 2 ;;
+  case "$?:$VERDICT" in
+    0:CONSULTA) ;;
+    3:*) echo "BLOQUEADO [SE-354]: comando de mutación en sesión read-only: $VERDICT" >&2; exit 2 ;;
+    0:*) echo "BLOQUEADO [SE-354]: en read-only no se puede analizar la orden: el analizador no confirmó la consulta (fichero vacío, cortado o cambiado)." >&2; exit 2 ;;
     *) echo "BLOQUEADO [SE-354]: en read-only no se puede analizar la orden: ${VERDICT:-el analizador no respondió}. Lanza cada consulta por separado y con texto literal." >&2; exit 2 ;;
   esac
 fi
