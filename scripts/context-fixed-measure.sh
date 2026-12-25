@@ -23,6 +23,9 @@
 #   --first-turn  tokens reales del primer turno de las últimas sesiones de Claude Code (contadores de
 #                 uso), por modelo y por componente. Solo lee transcripciones locales: ni contenido, ni
 #                 rutas, ni identificadores. `--last N` (40), `--all-projects`, `--json`.
+#                 El reparto por pieza es orientativo y puede desviarse casi el doble: para decidir un recorte,
+#                 medir el total con y sin él. Separa además, para la memoria externa, aprobación del
+#                 @import, prueba de carga en la transcripción y «sin dato».
 #                 Método en scripts/lib/context_first_turn.py. Sin gate.
 # Opciones:
 #   --entry claude|opencode   punto de entrada. Por defecto claude. opencode mide los ficheros de

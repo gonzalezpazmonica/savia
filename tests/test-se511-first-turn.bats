@@ -14,19 +14,24 @@ setup() {
   mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR/projects" "$T/repo"
   export CONTEXT_FIXED_ROOT="$T/repo"
   REAL="$(cd "$T/repo" && pwd -P)"
+  export REPO="$REAL"
   P="$CLAUDE_CONFIG_DIR/projects/$(printf '%s' "$REAL" | sed 's/[^A-Za-z0-9]/-/g')"
   mkdir -p "$P"
   cat > "$T/mk.py" <<'PY'
-import json, sys
+import json, os, sys
 # mk.py <fichero> <modelo> <total> <variante>
 path, model, total, variant = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
 S = "SECRETO-CONTENIDO /home/zutanita/privado "
 def att(**a): return {"type": "attachment", "attachment": a, "sessionId": "id-de-sesion-1234"}
 files = [{"type": "Project", "path": "/home/zutanita/r/CLAUDE.md", "content": "i" * 400},
          {"type": "AutoMem", "path": "/home/zutanita/m/MEMORY.md", "content": "m" * 200}]
-if variant == "externa":
-    files.append({"type": "Project", "path": "/home/zutanita/r/.claude/external-memory/auto/MEMORY.md",
-                  "content": "e" * 100})
+EXT = "/home/zutanita/r/.claude/external-memory/auto/MEMORY.md"
+if variant in ("externa", "externa-vacia"):
+    files.append({"type": "Project", "path": EXT, "content": "e" * 100 if variant == "externa" else ""})
+if variant == "nombre-parecido":
+    files.append({"type": "Project", "path": "/home/zutanita/r/docs/external-memory.md", "content": "d" * 100})
+if variant == "import-interno":
+    files.append({"type": "Project", "path": os.environ["REPO"] + "/docs/hechos.md", "content": "d" * 100})
 rows = [att(type="instructions", files=files),
         att(type="agent_listing_delta", addedLines=["a" * 300]),
         att(type="skill_listing", content="s" * 500),
@@ -42,6 +47,8 @@ if variant != "sin-peticion":
 def turn(t): return {"type": "assistant", "message": {"model": model, "usage": {"input_tokens": 2,
     "cache_creation_input_tokens": t - 1002, "cache_read_input_tokens": 1000, "output_tokens": 9}}}
 rows += [turn(total), turn(total * 9)]
+if variant == "sin-registro": rows = [r for r in rows if r.get("attachment", {}).get("type") != "instructions"]
+if os.environ.get("CWD"): rows = [dict(r, cwd=os.environ["CWD"]) for r in rows]
 lines = [json.dumps(r) for r in rows]
 if variant == "rota": lines.insert(1, "{roto")
 open(path, "w").write("\n".join(lines) + "\n")
@@ -54,6 +61,8 @@ mk() { python3 "$T/mk.py" "$P/$1.jsonl" "$2" "$3" "${4:-normal}"; }
 get() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
 comp() { get "[c for c in d['models']['$1']['components'] if c['key']=='$2'][0]$3"; }
 first() { run --separate-stderr bash "$S" --first-turn "$@"; }
+mem() { get "' '.join(str(d['external_memory']['$1'][k]) for k in ('sessions','loaded','not_loaded','no_data'))"; }
+approve() { printf '{"projects":{"%s":{"hasClaudeMdExternalIncludesApproved":%s}}}' "$REAL" "$1" > "$CLAUDE_CONFIG_DIR/.claude.json"; }
 
 @test "first-turn: mediana, mínimo, máximo y n del primer turno, separados por modelo" {
   mk a modelo-a 10000; mk b modelo-a 30000; mk c modelo-a 20000; mk d modelo-b 5000
@@ -102,7 +111,7 @@ first() { run --separate-stderr bash "$S" --first-turn "$@"; }
   first
   [ "$status" -eq 0 ]
   [[ "$output" == *"primer turno: sin dato"* ]]
-  [[ "$output" == *"cargada en sin dato"* ]]
+  [[ "$output" == *"todas: sin dato"* ]]
 }
 
 @test "first-turn: ni contenido, ni rutas, ni identificadores de sesión en la salida" {
@@ -146,14 +155,66 @@ first() { run --separate-stderr bash "$S" --first-turn "$@"; }
   [ "$(echo "$output" | comp modelo-a agentes "['chars']['median']")" = "sin dato" ]
 }
 
-@test "first-turn memoria externa: se informa de si se cargó y de la aprobación del @import" {
+@test "first-turn memoria externa: sin aprobación y sin carga no informa que se cargó" {
+  mk a modelo-a 10000; approve false
+  first
+  [[ "$output" == *"aprobación del @import (estado actual, no el de cada sesión): no"* ]]
+  [[ "$output" == *"todas: 1 sesiones · con prueba de carga: 0 · sin prueba de carga: 1 · sin dato: 0"* ]]
+  [[ "$output" != *"con prueba de carga: 1"* ]]
+  first --json
+  [ "$(echo "$output" | mem all)" = "1 0 1 0" ]
+  [ "$(echo "$output" | get "d['external_memory']['approved']")" = "no" ]
+}
+
+@test "first-turn memoria externa: la aprobación no decide la carga, se informan por separado" {
+  mk a modelo-a 10000; approve true
+  first --json
+  [ "$(echo "$output" | get "d['external_memory']['approved']")" = "sí" ]
+  [ "$(echo "$output" | mem all)" = "1 0 1 0" ]
+  mk b modelo-a 10000 externa; approve false
+  first --json
+  [ "$(echo "$output" | get "d['external_memory']['approved']")" = "no" ]
+  [ "$(echo "$output" | mem all)" = "2 1 1 0" ]
+}
+
+@test "first-turn memoria externa: sin registro de instrucciones es «sin dato», no «sin cargar»" {
+  mk a modelo-a 10000 sin-registro
+  first --json
+  [ "$(echo "$output" | mem all)" = "1 sin dato sin dato 1" ]
+  [ "$(echo "$output" | get "d['external_memory']['approved']")" = "sin dato" ]
+  mk b modelo-a 10000 rota; mk c modelo-a 10000
+  first --json
+  [ "$(echo "$output" | mem all)" = "3 0 1 2" ]
+}
+
+@test "first-turn memoria externa: una entrada vacía o un fichero de nombre parecido no son prueba" {
+  mk a modelo-a 10000 externa-vacia; mk b modelo-a 10000 nombre-parecido
+  first --json
+  [ "$(echo "$output" | mem all)" = "2 0 2 0" ]
+}
+
+@test "first-turn memoria externa: cuenta aparte el checkout principal y su control de imports internos" {
+  CWD="$REAL" mk a modelo-a 10000 import-interno
+  CWD="$REAL" mk b modelo-a 10000
+  CWD="$T/otro-worktree" mk c modelo-a 10000
+  first --json
+  [ "$(echo "$output" | mem all)" = "3 0 3 0" ]
+  [ "$(echo "$output" | mem main_checkout)" = "2 0 2 0" ]
+  [ "$(echo "$output" | get "d['external_memory']['main_checkout']['internal_import']")" = "1" ]
+  first
+  [[ "$output" == *"checkout principal: 2 sesiones"* ]]
+  [[ "$output" == *"control: 1 cargan algún @import interno"* ]]
+  [[ "$output" != *"$REAL"* ]]
+}
+
+@test "first-turn: avisa de que el reparto por pieza es orientativo y puede desviarse casi el doble" {
   mk a modelo-a 10000
   first
-  [[ "$output" == *"cargada en 0 de 1 sesiones; imports externos aprobados: sin dato"* ]]
-  mk b modelo-a 10000 externa
-  printf '{"projects":{"%s":{"hasClaudeMdExternalIncludesApproved":false}}}' "$REAL" > "$CLAUDE_CONFIG_DIR/.claude.json"
-  first
-  [[ "$output" == *"cargada en 1 de 2 sesiones; imports externos aprobados: no"* ]]
+  [[ "$output" == *"reparto por pieza es orientativo"*"casi el doble"* ]]
+  first --json
+  [[ "$(echo "$output" | get "d['split_note']")" == *"casi el doble"* ]]
+  run bash "$S" --help
+  [[ "$output" == *"casi el doble"* ]]
 }
 
 @test "first-turn: --last limita a las N más recientes y los subagentes no cuentan" {

@@ -11,6 +11,15 @@ ni rutas, ni identificadores de sesión.
   registrada entera (prompt de sistema + herramientas + mensajes). ESTIMADO: supone la misma densidad
   de caracteres por token en todas las piezas. Sin petición registrada entera: «sin dato».
 - Resto no atribuido: total menos componentes con dato. ESTIMADO.
+
+Margen del reparto: la densidad de caracteres por token no es la misma en todas las piezas y la
+transcripción no registra tokens por pieza, así que no hay con qué corregirlo aquí. Al quitar solo una
+pieza y volver a medir, la diferencia real puede quedar muy lejos de la atribuida: hasta casi el doble
+en la comprobación hecha (una, no es una cota). Para decidir un recorte, medir el total con y sin él.
+
+Memoria externa: tres datos separados. Aprobación del @import (`.claude.json`, estado de HOY), prueba
+de carga (la transcripción registra la entrada con texto) y «sin dato» (la transcripción no registra
+las instrucciones, o tiene líneas rotas). La aprobación nunca cuenta como carga.
 """
 import argparse
 import glob
@@ -37,7 +46,9 @@ COMPONENTS = [
 NO_DATA = "sin dato"
 MODEL_OK = re.compile(r"[A-Za-z0-9._\[\]-]{1,60}")
 # Carpeta de la memoria externa: el @import de CLAUDE.md que apunta fuera del proyecto.
-EXTERNAL = re.compile(r"external-memory|[/\\]\.savia-memory[/\\]")
+EXTERNAL = re.compile(r"[/\\](external-memory|\.savia-memory)[/\\]")
+SPLIT_NOTE = ("el reparto por pieza es orientativo: supone la misma densidad de caracteres por token y puede "
+              "desviarse casi el doble de lo que se ahorra al quitar la pieza.")
 
 
 def text_len(value):
@@ -66,11 +77,18 @@ def tool_key(tool):
     return "mcp_herramientas" if str(tool.get("name", "")).startswith("mcp__") else "herramientas"
 
 
-def read_session(path):
+def internal_import(f, main_root):
+    """¿Es un @import de un fichero del checkout principal? Control de que los imports sí cargan."""
+    rel = os.path.relpath(os.path.normpath(str(f.get("path", ""))), main_root)
+    return not (rel.startswith("..") or os.path.basename(rel) in ("CLAUDE.md", "CLAUDE.local.md")
+                or rel.startswith(os.path.join(".claude", "rules", "")))
+
+
+def read_session(path, main_root):
     """Lee hasta el primer turno. Devuelve dict, o None si la sesión no tiene turno.
     Lanza OSError/ValueError si no se puede leer."""
     chars, shapes, blobs, request = {}, {}, {}, None
-    broken, external, has_instructions = 0, False, False
+    broken, external, has_instructions, internal, cwd = 0, False, False, False, None
     with open(path, "rb") as fh:
         for raw in fh:
             try:
@@ -82,6 +100,8 @@ def read_session(path):
                 continue
             if row.get("isSidechain") is True:
                 continue
+            if cwd is None and isinstance(row.get("cwd"), str):
+                cwd = row["cwd"]
             kind = row.get("type")
             if kind == "assistant":
                 msg = row.get("message") or {}
@@ -96,7 +116,10 @@ def read_session(path):
                 request_chars = None if broken else full_request(request, shapes, blobs, chars)
                 return dict(model=model, total=sum(parts), chars={} if broken else chars,
                             request=request_chars, broken=broken > 0,
-                            instructions=has_instructions and not broken, external=external and not broken)
+                            main=cwd is not None and os.path.realpath(cwd) == main_root,
+                            internal=internal,
+                            # True: hay prueba de carga. False: registro completo sin ella. None: sin dato.
+                            external=True if external else False if has_instructions and not broken else None)
             if kind == "attachment":
                 att = row.get("attachment") or {}
                 akind = att.get("type")
@@ -105,8 +128,10 @@ def read_session(path):
                     for f in att.get("files") or []:
                         auto = f.get("type") == "AutoMem"
                         ext = not auto and bool(EXTERNAL.search(str(f.get("path", ""))))
-                        external = external or ext
-                        tally(chars, "memorias" if ext or auto else "instrucciones", text_len(f.get("content")))
+                        n = text_len(f.get("content"))
+                        external = external or (ext and n > 0)
+                        internal = internal or (n > 0 and not ext and not auto and internal_import(f, main_root))
+                        tally(chars, "memorias" if ext or auto else "instrucciones", n)
                 elif akind == "nested_memory":
                     tally(chars, "memorias", text_len((att.get("content") or {}).get("content")))
                 elif akind == "agent_listing_delta":
@@ -219,6 +244,31 @@ def summarize(sessions):
     return models
 
 
+def external_counts(group):
+    """Sesiones con prueba de carga, sin ella y sin dato. Sin base para contar: «sin dato», nunca 0."""
+    known = [s["external"] for s in group if s["external"] is not None]
+    return dict(sessions=len(group) or NO_DATA,
+                loaded=sum(known) if known else NO_DATA,
+                not_loaded=len(known) - sum(known) if known else NO_DATA,
+                no_data=len(group) - len(known) if group else NO_DATA)
+
+
+def print_external(e):
+    print("\nmemoria externa (@import fuera del proyecto)")
+    print("  aprobación del @import (estado actual, no el de cada sesión): %s" % e["approved"])
+    for label, key in (("todas", "all"), ("checkout principal", "main_checkout")):
+        c = e[key]
+        if c["sessions"] == NO_DATA:
+            print("  %s: %s" % (label, NO_DATA))
+            continue
+        line = "  %s: %d sesiones · con prueba de carga: %s · sin prueba de carga: %s · sin dato: %d" % (
+            label, c["sessions"], c["loaded"], c["not_loaded"], c["no_data"])
+        if key == "main_checkout":
+            line += " · control: %d cargan algún @import interno" % c["internal_import"]
+        print(line)
+    print("  El fichero es local: en un worktree puede no existir. La cifra que vale es la del checkout principal.")
+
+
 def print_text(res):
     c = res["counts"]
     print("# primer turno real (%s; últimas %d sesiones pedidas)" % (res["scope"], res["last"]))
@@ -238,11 +288,10 @@ def print_text(res):
         for r in m["components"]:
             row(r["label"], r["tokens"], "  %s" % r["chars"]["median"])
         row("resto no atribuido", m["rest"])
-    e = res["external_memory"]
-    print("\nmemoria externa (@import fuera del proyecto): cargada en %s; imports externos aprobados: %s"
-          % ("%d de %d sesiones" % (e["loaded"], e["sessions"]) if e["sessions"] else NO_DATA, e["approved"]))
-    print("Las medianas de los componentes no suman la mediana del total. «estimada»: reparto del total medido"
+    print_external(res["external_memory"])
+    print("\nLas medianas de los componentes no suman la mediana del total. «estimada»: reparto del total medido"
           " en proporción a los caracteres.")
+    print("Atención: %s" % res["split_note"])
 
 
 def main(argv=None):
@@ -256,11 +305,12 @@ def main(argv=None):
         ap.error("--last exige un entero mayor que 0")
     config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.environ.get("HOME", ""), ".claude")
     sessions, unreadable, empty = [], 0, 0
+    main_root = repo_roots(a.root)[0]
     for path in session_files(config, a.root, a.all_projects):
         if len(sessions) >= a.last:
             break
         try:
-            s = read_session(path)
+            s = read_session(path, main_root)
         except Exception:   # nunca abortar ni imprimir la ruta: se cuenta
             unreadable += 1
             continue
@@ -268,15 +318,18 @@ def main(argv=None):
             empty += 1
         else:
             sessions.append(s)
-    with_ins = [s for s in sessions if s["instructions"]]
+    main_group = [s for s in sessions if s["main"]]
+    main_counts = external_counts(main_group)
+    main_counts["internal_import"] = sum(s["internal"] for s in main_group) if main_group else NO_DATA
     res = dict(
         scope="todos los proyectos" if a.all_projects else "este repositorio y sus worktrees",
         last=a.last,
         counts=dict(with_turn=len(sessions), unreadable=unreadable, without_turn=empty,
                     broken=sum(s["broken"] for s in sessions)),
         models=summarize(sessions),
-        external_memory=dict(loaded=sum(s["external"] for s in with_ins), sessions=len(with_ins),
-                             approved=external_approval(a.root)))
+        split_note=SPLIT_NOTE,
+        external_memory=dict(approved=external_approval(a.root), all=external_counts(sessions),
+                             main_checkout=main_counts))
     if a.json:
         print(json.dumps(res, ensure_ascii=False, indent=1))
     else:
