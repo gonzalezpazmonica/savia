@@ -2649,13 +2649,13 @@
           "SE-557"
         ],
         "title": "Coste por turno: contexto fijo a la mitad y guardas sin bloqueos falsos",
-        "action": "SE-511: medir y reducir el contexto fijo que se carga en cada turno. SE-510: un despachador por evento y registro de cada bloqueo, con la clase FORMA o POLÍTICA que traía SE-475. Slice SE-557: recibo de coste mínimo con procedencia sobre scripts/csc-cadenas.py (el coste desconocido nunca cuenta como cero) y experimento prerregistrado de modelos por tipo de tarea, con decisión hacia el 2026-12-16.",
+        "action": "Restos comprobados el 2026-12-25 sobre 8cf541cf0. SE-510: (AC-4) los hooks bash no registran sus bloqueos (ninguno en .claude/hooks ni .opencode/hooks usa guard_blocks; solo el plugin de OpenCode); (F3) pr-summary-gate.sh lee .pr-summary.md de CLAUDE_PROJECT_DIR y no del worktree donde corre gh (tests/test-se510-guard-allow-corpus.bats fija FALSE_BLOCK 1/4 F3); (AC-9) falta la semana de sombra en uso real (se-253-dispatcher-design.md, «Pendiente antes de registrar»); (AC-8) el despachador no está registrado (0 menciones en .claude/settings.json). SE-511: (AC-3) 6.273 tokens del proveedor frente a 5.000 (docs/evidence/SE-511-AC3-medicion.md; el texto pesa hoy lo mismo); la CI da PASS porque ci-extended-checks.sh juzga caracteres/4 (3.334 + 142 = 3.476); (AC-7) en OpenCode la tercera llamada idéntica no tiene guard TS (before-guards.ts). SE-557: sin código pendiente; el experimento salió «inconcluyente: no cambiar» (spec, resultado del 2026-12-23) y solo falta decidir la graduación.",
         "necessity": "alta",
         "urgency": "alta",
         "value": "alto",
         "dependency_value": "la cuota semanal se agotó dos noches seguidas (2026-11-07 y 2026-11-08) y paró la cola; abarata todo lo demás",
-        "effort": "medición pequeña; reducción media",
-        "prerequisites": "SE-510 y SE-511 aprobadas (2026-11-09, escenas confirmadas). SE-511: la medición empieza ya; el recorte del contexto solo tras la validación D4 con el método de EXP-509, que se cortó por cuota sin resultados. Cada una necesita su prototipo S0 confirmado antes de S1.",
+        "effort": "SE-510 medio; SE-511 medio; SE-557 solo decisión",
+        "prerequisites": "Decisiones de la operadora: en SE-510, el envoltorio de docs/propuestas/propuesta-rediseno-resolvedor-SE-510.md para F3 y el registro de la sombra; en SE-511, qué deja de cargarse en cada turno.",
         "done": "Tokens fijos por turno medidos antes y después en los dos frontends; bloqueos falsos contados antes y después; ningún guard de política debilitado."
       },
       {
@@ -2701,22 +2701,20 @@
           "SE-484",
           "SE-387",
           "SE-433",
-          "SE-403",
           "SE-455",
           "SE-456",
           "SE-378",
-          "SE-395",
           "SE-442",
           "SE-558"
         ],
         "title": "Revisión de graduación de lo ya entregado",
-        "action": "Graduación S27 aplicada el 2026-11-21 (decisión de la operadora, pregunta interactiva «12 + 5 con resto»): 12 specs a IMPLEMENTED sin resto y 5 a IMPLEMENTED con resto (SE-442 se añade el 2026-11-21 como sexta con resto, por el P1 de la revisión de #1642). Quedan en la cola dos grupos. A) NO graduadas, con lo que falta (evidencia en las PR #1639, #1637, #1633, #1635 y #1638): SE-484 smoke manual de /profile-setup en Claude Code y OpenCode con un perfil sin vertical, o aceptar AC-8 con la evidencia estática; SE-387 paraguas con 5 criterios no cumplidos: que BLOCK bloquee en validate-ci-local.sh, cubrir los 4 L4 sin evals, generar coherence-closure-status, cablear F2/F3/F4; SE-433 §2.3 sin implementar y defectos de main_ci, topes absolutos y campos de MERGED (RESTO-433-a a e). B) Graduadas con resto pequeño: SE-455 (b: revisión legal D1); SE-378 (prioridades contradictorias, ROADMAP-UNIFIED como histórico, regla de no volver de IMPLEMENTED); SE-395 recortada a F0-F3 (AC07-12 y AC16 pasan a SE-489; queda AC16 explain determinista y receipt al store, AC15); SE-442 (a: enmendar AC5, Scorecard no corre en el PR; b: enmendar AC9, tres pip install sin hash en evals-ci.yaml:60,62 y templates/pr-agent-review.yml:96, registrarlos como excepción o fijarlos; c: triaje de las 59 alertas abiertas de code scanning, 1 crítica y 19 altas, cada una corregida o descartada con motivo). Ya en main y fuera de la cola: SE-453 S6 (#1782), SE-468 AC5 (#1675), SE-403 a (#1675) y b (#1803), SE-455 a (#1641 y #1675) y SE-456 a (#1675). Pendientes solo de graduar: SE-453 y SE-468, que siguen en APPROVED. Slice SE-558: higiene de las skills de seguridad (clave layer repetida, identidad de hallazgo, corroboración independiente y cobertura del escaneo).",
+        "action": "Restos comprobados el 2026-12-25 sobre 8cf541cf0. SE-433, en scripts/merge-sprint.sh: (AC-15) main_ci da pass con skipped, neutral, action_required, startup_failure y stale (filtro jq ejecutado); (AC-21) park() no cuenta aparcamientos seguidos; (AC-05) cmd_grant copia TTL y máximo de la política sin topes; (AC-14) no crea tarea de causa raíz (0 menciones de tasks/); (AC-02 y 03) la regla y la spec exigen render-question, que no existe; (AC-27) MERGED no lleva head_signed, review_sha256, ci_run_ids, required_checks, main_ci_run_ids ni started_at. SE-387 (DEFERRED): F2, F3 y F4 sin quien los llame (coherence-gates.sh marca DECLARED); deuda 116 frente a objetivo ≤ 95 (debt-budget-check.sh); prueba comparativa con 17 de 32 tareas sin ejecutar y 2 fallos (tests/self-evolution/results/aggregate.json). SE-453: sin probar las reglas Semgrep (la capa no analiza nada sin Semgrep instalado); la enmienda del 2026-12-01 con la tabla E1/E2 sigue propuesta; D3 sin cerrar. SE-484: (AC-8) falta la prueba interactiva en Claude Code y OpenCode; la evidencia es simulada (docs/evidence/graduacion-s27/SE-484.md). SE-442: 36 alertas de code scanning abiertas, 2 críticas y 15 altas (API de GitHub); pr-agent sin hash en .github/workflows/templates/pr-agent-review.yml, excepción registrada con un pin por defecto que no existe. SE-378: decidir depends_on o retirar «prioridades contradictorias» (spec §6). SE-455: (D1) las citas legales siguen marcadas «pendiente de verificación» en la skill de ingeniería inversa. SE-456: la respuesta a D1 no consta en la spec. SE-558 (PROPOSED): sin implementar; layer repetida en las tres skills GRC y nuclei-scanning sigue deduplicando por CWE. SE-468: sin resto de código; solo falta decidir la graduación.",
         "necessity": "alta",
         "urgency": "media",
         "value": "alto",
         "dependency_value": "deja la cola con solo los restos reales de lo ya entregado; sin código nuevo de producto salvo los slices pequeños citados",
-        "effort": "slices pequeños (S) salvo SE-433 §2.3 y SE-387 (M); sin hueco WIP",
-        "prerequisites": "Evidencia de graduación en las PR #1633, #1635, #1637, #1638 y #1639 (docs/evidence/graduacion-s27/). Cada resto se hace como slice pequeño con test que falle antes y pase después.",
+        "effort": "slices pequeños salvo SE-433 AC-02/03 y SE-387 (M); sin hueco WIP",
+        "prerequisites": "Evidencia de graduación en docs/evidence/graduacion-s27/. Decisiones de la operadora en SE-433 (construir render-question o enmendar), SE-442 (descartes), SE-453 (E1/E2, D3, Semgrep), SE-378, SE-455 y SE-558. Cada resto de código se hace como slice con test que falle antes y pase después.",
         "done": "Cada NO graduada con su falta cerrada o enmendada, y cada resto hecho o retirado por decisión de la operadora."
       },
       {
@@ -2811,13 +2809,13 @@
           "SE-470"
         ],
         "title": "Terminar lo empezado",
-        "action": "Cerrar los restos de specs con entregas parciales en main: SE-426 (firma con secreto de CI), SE-500 (S3 en adelante), SE-501 (tras #1472, #1488 y #1490) y SE-470 (tras S2, #1487).",
+        "action": "Restos comprobados el 2026-12-25 sobre 8cf541cf0. SE-501: sin código pendiente; «Confidentiality scan (PR)» no está entre los checks requeridos de main (bash scripts/derived.sh migration-check: FAIL); el secreto CONFIDENTIALITY_HMAC_KEY ya no lo usa ningún workflow. SE-470: (AC1 y AC2) no existe la etiqueta eval-integrity (0 menciones en .github y scripts); (AC4) medido a medias, sin lecturas de holdout (spec, tabla de estado); (AC6 a AC10, enmienda propuesta) contract-test-guard.sh acepta [contract-change] en el mensaje del último cambio y solo mira Edit y Write; trace-tamper-scan.py no tiene llamador. SE-426 y SE-500: sin código pendiente; solo falta decidir la graduación.",
         "necessity": "media",
         "urgency": "media",
         "value": "medio",
         "dependency_value": "reduce trabajo abierto a medias",
-        "effort": "restos pequeños",
-        "prerequisites": "Specs aprobadas; inventario del resto de cada una antes de abrir trabajo.",
+        "effort": "SE-470 pequeño; SE-501 un ajuste en GitHub",
+        "prerequisites": "Decisiones de la operadora: en SE-501, añadir el check en la protección de main; en SE-470, D1, D2 y la enmienda del 2026-12-01.",
         "done": "Cada una con su resto hecho o descartado por escrito y pasada a S27."
       },
       {
