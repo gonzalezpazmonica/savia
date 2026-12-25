@@ -1,8 +1,17 @@
 #!/usr/bin/env bats
+# Ref: SPEC-055 (calidad) · docs/specs/SE-371-cache-hygiene.spec.md §5.2
+
+SCRIPT="scripts/cache-hygiene.sh"
 
 setup() {
+    set -uo pipefail
     snapshot="$BATS_TEST_TMPDIR/snapshot"
     printf '# snapshot\n' > "$snapshot"
+}
+
+teardown() {
+    cd "$BATS_TEST_DIRNAME/../.."
+    find "$BATS_TEST_TMPDIR" -mindepth 1 -depth -delete
 }
 
 @test "check rechaza un manifiesto inexistente" {
@@ -242,4 +251,78 @@ assert_declared_printed() {
     done < <(sed -n '/^```/,/^```/{/^```/!p}' <<<"$section")
     echo "obsoletos:$stale"
     [ -z "$stale" ]
+}
+
+# Claude Code sigue los imports de los ficheros importados, relativos a quien importa.
+@test "validate rechaza un import indirecto ausente del manifest" {
+    fixture_repo
+    printf 'Ver @hondo.md\n' >> "$repo/docs/imported.md"
+    printf 'h\n' > "$repo/docs/hondo.md"
+    validate_fixture
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"ausente del manifest: docs/hondo.md"* ]]
+    printf 'docs/hondo.md\n' >> "$repo/config/cache-prefix.txt"
+    validate_fixture
+    [ "$status" -eq 0 ]
+}
+
+@test "validate rechaza una fuente mutable importada a dos saltos y termina ante un ciclo (boundary)" {
+    fixture_repo
+    mkdir -p "$repo/data"
+    printf 'm\n' > "$repo/data/estado.md"
+    printf '@hondo.md\n' >> "$repo/docs/imported.md"
+    printf '@imported.md\n@../data/estado.md\n' > "$repo/docs/hondo.md"
+    printf 'docs/hondo.md\n' >> "$repo/config/cache-prefix.txt"
+    validate_fixture
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"FAIL fuente mutable en el prefijo: data/estado.md"* ]]
+}
+
+@test "validate no exige imports indirectos locales gitignored ni nonexistent" {
+    fixture_repo
+    git -C "$repo" init -q
+    printf '*.local.md\n' > "$repo/.gitignore"
+    printf '@yo.local.md\n@no-existe.md\n' >> "$repo/docs/imported.md"
+    printf 'l\n' > "$repo/docs/yo.local.md"
+    validate_fixture
+    [ "$status" -eq 0 ]
+}
+
+@test "validate rechaza un import con ancla ausente del manifest (missing)" {
+    fixture_repo
+    printf 'o\n' > "$repo/docs/otro.md"
+    printf '@docs/otro.md#seccion\n' >> "$repo/CLAUDE.md"
+    validate_fixture
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"ausente del manifest: docs/otro.md"* ]]
+    printf 'docs/otro.md\n' >> "$repo/config/cache-prefix.txt"
+    validate_fixture
+    [ "$status" -eq 0 ]
+}
+
+@test "snapshot y check dan por estable un prefijo sin cambios" {
+    fixture_repo
+    run env -u CACHE_PREFIX_MANIFEST bash "$repo/$SCRIPT" snapshot --out "$snapshot"
+    [ "$status" -eq 0 ]
+    run env -u CACHE_PREFIX_MANIFEST bash "$repo/$SCRIPT" check --out "$snapshot"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"prefijo estable"* ]]
+}
+
+@test "check falla y nombra el fichero mutado (cmd_check, file_hash)" {
+    fixture_repo
+    run env -u CACHE_PREFIX_MANIFEST bash "$repo/$SCRIPT" snapshot --out "$snapshot"
+    [ "$status" -eq 0 ]
+    printf 'cambio\n' >> "$repo/A.md"
+    run env -u CACHE_PREFIX_MANIFEST bash "$repo/$SCRIPT" check --out "$snapshot"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"MUTATED A.md"* ]]
+}
+
+@test "validate rechaza un manifest_paths vacío (empty, cmd_validate)" {
+    fixture_repo
+    printf '# nada\n' > "$repo/config/cache-prefix.txt"
+    validate_fixture
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"manifest sin paths"* ]]
 }
