@@ -1,0 +1,59 @@
+# Suites que juzgan el repo entero: scripts/ci-changed-suites.sh las añade en cada CI, cambie lo que cambie.
+# Todo lint (fichero con «lint» en el nombre bajo scripts/ o tests/) y toda lista base (scripts/*.baseline,
+# tests/baselines/lint-* y tests/baselines/*.tsv) tienen que estar aquí; tests/test-ci-global-suites.bats falla si no.
+# Una suite que barre el árbol real sin lint propio se apunta a mano: el control no la detecta.
+#
+#   global <suite> <lint o lista base que ejercita, o ->
+#   local  <lint o suite> <por qué no corre siempre>
+
+global tests/test-ci-global-suites.bats -
+global tests/test-lint-aritmetica-sin-uint.bats scripts/lint-aritmetica-sin-uint.sh
+global tests/test-lint-tmp-fijo.bats scripts/lint-tmp-fijo.sh
+global tests/test-lint-dato-en-filtro.bats scripts/lint-dato-en-filtro.sh
+global tests/test-lint-dato-en-programa.bats scripts/lint-dato-en-programa.sh
+global tests/test-lint-execsync-cadena.bats scripts/lint-execsync-cadena.sh
+global tests/test-lint-skill-shell-injection.bats scripts/lint-skill-shell-injection.sh
+global tests/test-lint-fail-open.bats scripts/lint-fail-open.sh
+global tests/test-lint-regexp-dinamico.bats scripts/lint-regexp-dinamico.sh
+global tests/test-lint-gate-codigo-pr.bats tests/lint_gate_codigo_pr.py
+global tests/test-path-contain-lib.bats scripts/path-contain-lint.sh
+global tests/test-path-contain-safe-rm.bats scripts/path-contain-lint.sh
+global tests/test-model-tier-provider-agnostic.bats scripts/model-tier-lint.sh
+global tests/test-uint-lib.bats -
+global tests/test-se483-identity.bats -
+global tests/test-spec050-retirada.bats -
+global tests/test-gitignore-scanner-exceptions.bats -
+global tests/bats/se535-ac6-skills-externas.bats -
+global tests/test-gates-basura-bloquea.bats tests/baselines/gates-basura-permite.tsv
+global tests/test-vi-enmiendas-20261201.bats -
+global tests/test-check-pinned-installs.bats -
+global tests/test-se442-alertas-medias.bats -
+
+local scripts/code-twin-lint.sh sin barrido del repo: sus suites juzgan fixtures y el piloto
+local scripts/context-jit-lint.sh sin suite que juzgue el árbol real
+local scripts/docs-lint.py informe sin puerta
+local scripts/docs-lint.sh informe sin puerta
+local scripts/eval-lint.sh juzga el fichero que se le pasa
+local scripts/knowledge-lint.sh juzga la memoria local, no el repo
+local scripts/markdownlint.sh el workflow lo ejecuta aparte
+local scripts/skills-lint.sh su suite usa fixtures
+local scripts/twin-linter.sh juzga gemelos concretos
+local tests/hooks/test-post-edit-lint.bats prueba un hook sobre fixtures
+local tests/test-post-edit-lint.bats prueba un hook sobre fixtures
+local tests/test-c8-lint-hallazgos.bats su única aserción sobre el árbol repite la de aritmética
+local tests/test-changelog-lint-skill-count.bats juzga el recuento del CHANGELOG sobre fixtures
+local tests/test-eval-lint.bats fixtures
+local tests/test-knowledge-lint.bats fixtures y memoria local
+local tests/test-knowledge-lint-mutantes.bats fixtures
+local tests/test-knowledge-lint-sed-injection.bats fixtures
+local tests/test-lint-execsync-mutantes.bats prueba el lint sobre fixtures
+local tests/test-lint-falla-cerrado-fix1797-r2.bats prueba el lint sobre fixtures
+local tests/test-lint-fail-open-ratchet.bats ejecuta ci-extended-checks entero; su barrido ya corre en cada CI
+local tests/test-lint-gate-pr-mutantes.bats prueba el lint sobre fixtures
+local tests/test-lint-regexp-mutantes.bats prueba el lint sobre fixtures
+local tests/test-path-contain-lint-comando-variable.bats prueba el lint sobre fixtures
+local tests/test-path-contain-lint-corte.bats prueba el lint sobre fixtures
+local tests/test-path-contain-lint-reasigna.bats prueba el lint sobre fixtures
+local tests/test-se-270-s1-skills-lint.bats fixtures
+local tests/test-spec-169-twin-linter.bats fixtures
+local tests/test-spec-190-code-twin-lint.bats fixtures

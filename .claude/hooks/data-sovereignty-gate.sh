@@ -17,8 +17,11 @@ savia_safe_path
 _dsg_log() {
   local log="${CLAUDE_PROJECT_DIR:-$(pwd)}/output/data-sovereignty-audit.jsonl"
   mkdir -p "${log%/*}" 2>/dev/null
-  printf '{"ts":"%s","layer":"hook","verdict":"BLOCKED","reason":"%s","file":"%s"}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown")" "$1" "${2:-}" >> "$log" 2>/dev/null
+  # El destino es dato ajeno: jq lo escapa. Sin jq queda constancia del bloqueo, sin datos.
+  jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown")" \
+    --arg reason "$1" --arg file "${2:-}" \
+    '{ts:$ts,layer:"hook",verdict:"BLOCKED",reason:$reason,file:$file}' >> "$log" 2>/dev/null \
+    || echo '{"layer":"hook","verdict":"BLOCKED","reason":"registro_sin_jq"}' >> "$log" 2>/dev/null
 }
 
 # El arnés mata el hook a los 15 s (settings.json) y un hook muerto NO bloquea: el hook se vigila solo,
@@ -344,9 +347,10 @@ esac
 block_fallback() {
   local reason="$1"
   echo "BLOQUEADO [fallback]: ${reason} en $FILE_PATH" >&2
-  printf '{"ts":"%s","layer":"fallback","verdict":"BLOCKED","reason":"%s","file":"%s"}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown")" "$reason" "$FILE_PATH" \
-    >> "$AUDIT_LOG" 2>/dev/null
+  # La ruta es dato ajeno: jq la escapa. Si el registro falla, el bloqueo se mantiene.
+  jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown")" \
+    --arg reason "$reason" --arg file "$FILE_PATH" \
+    '{ts:$ts,layer:"fallback",verdict:"BLOCKED",reason:$reason,file:$file}' >> "$AUDIT_LOG" 2>/dev/null
   exit 2
 }
 
@@ -656,8 +660,9 @@ if [[ ${#CLASSIFY_INPUT} -gt 50 || -n "${FRAG_TEXT:-}" ]]; then
     if [[ "$ACTION" == "BLOCK" && "$REASON" == "confidential_high_confidence" && "$IS_N1_DEST" != "true" ]] \
        && is_protected_tier_dest "$NORM_PATH"; then
       echo "WARNING [Savia Shield]: ${LABEL} (conf ${CONF}) en $FILE_PATH (destino protegido, permitido)" >&2
-      printf '{"ts":"%s","layer":"fallback","verdict":"WARN","reason":"classifier_confidential_protected","dest":"protected","label":"%s","confidence":"%s","file":"%s"}\n' \
-        "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown")" "$LABEL" "$CONF" "$FILE_PATH" \
+      jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown")" \
+        --arg label "$LABEL" --arg conf "$CONF" --arg file "$FILE_PATH" \
+        '{ts:$ts,layer:"fallback",verdict:"WARN",reason:"classifier_confidential_protected",dest:"protected",label:$label,confidence:$conf,file:$file}' \
         >> "$AUDIT_LOG" 2>/dev/null
       exit 0
     fi
@@ -668,8 +673,9 @@ if [[ ${#CLASSIFY_INPUT} -gt 50 || -n "${FRAG_TEXT:-}" ]]; then
       WARN)
         # N1: warn but allow (content already passed regex determinista)
         echo "WARNING [Savia Shield]: ${LABEL} (conf ${CONF}) en $FILE_PATH ($DEST dest, permitido)" >&2
-        printf '{"ts":"%s","layer":"fallback","verdict":"WARN","reason":"classifier_warn","label":"%s","confidence":"%s","file":"%s"}\n' \
-          "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown")" "$LABEL" "$CONF" "$FILE_PATH" \
+        jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown")" \
+          --arg label "$LABEL" --arg conf "$CONF" --arg file "$FILE_PATH" \
+          '{ts:$ts,layer:"fallback",verdict:"WARN",reason:"classifier_warn",label:$label,confidence:$conf,file:$file}' \
           >> "$AUDIT_LOG" 2>/dev/null
         ;;
       ALLOW)
