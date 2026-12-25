@@ -150,6 +150,15 @@ juzga() { # «pasa»|«bloquea» orden...
   todas 0 read-only 'ls 10>/dev/null'
 }
 
+# ── Huecos de la revisión r2 ─────────────────────────────────────────────────
+
+@test "bloquean (block): tras >& solo son descriptor una a tres cifras ASCII; lo demás es un fichero" {
+  local forma=('echo hola >&١' 'echo hola >&２' 'git status >&٣' 'cat a2 >&١' 'echo hola >& ١-' 'ls; cat a <&١')
+  todas 2 read-only "${forma[@]}"
+  juzga bloquea "${forma[@]}" 'echo hola >&1234'
+  juzga pasa 'git status 2>&1' 'ls >&2' 'ls >&-' 'ls 2>&1-'
+}
+
 # ── Lo que se bloquea ────────────────────────────────────────────────────────
 
 @test "bloquean (block): órdenes fuera de la lista" {
