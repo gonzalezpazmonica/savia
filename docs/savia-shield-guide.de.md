@@ -78,7 +78,7 @@ bash scripts/savia-shield-setup.sh
 export ANTHROPIC_BASE_URL=http://127.0.0.1:8443
 ```
 
-Anforderungen: Python 3.12+, Ollama, jq, mindestens 8GB RAM. Ohne vollstaendige Installation: Schichten 1 und 3 (Regex + Audit) arbeiten immer.
+Anforderungen: Python 3.11+, Ollama, jq, mindestens 8GB RAM. Ohne vollstaendige Installation: Schichten 1 und 3 (Regex + Audit) arbeiten immer.
 
 ## Die 5 Vertraulichkeitsstufen
 
