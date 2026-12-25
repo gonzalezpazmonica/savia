@@ -262,13 +262,17 @@ def pendiente(texto, origen):
 
 # ── Hooks ───────────────────────────────────────────────────────────────────
 
+def sin_tildes(c):
+    return "".join(x for x in unicodedata.normalize("NFD", c) if not unicodedata.combining(x))
+
+
 def frase(texto):
-    llano = "".join(c for c in unicodedata.normalize("NFD", texto) if not unicodedata.combining(c))
+    llano = sin_tildes(texto)
     return " ".join(llano.casefold().strip(" \t\n¿?¡!.").split())
 
 
 # Solo estas dos frases se bloquean, así que solo ellas se quedan en la caja del terminal.
-PEGADA = re.compile(r"(?i)[\s¿¡]*(?:(?P<lista>qu(?:é|e\u0301?)\s+recuerdas)|apaga\s+la\s+memoria)")
+PEGADA = re.compile(r"(?i)[\s¿¡]*(?:(?P<lista>que\s+recuerdas)|apaga\s+la\s+memoria)")
 RECUERDA = re.compile(r"(?is)\s*recuerda\s+que(?=[\s:,])[\s:,]*(.*)")
 SEPARADOR = re.compile(r"[\s?!.]*")
 
@@ -279,19 +283,26 @@ def orden(texto):
     Solo separa si detrás hay otra orden completa; ante la duda devuelve el texto tal cual.
     «Recuerda que» tras «apaga la memoria», o tras un espacio sin «?», es duda.
     """
+    # Se busca sin tildes, como compara frase(); «sitio» devuelve cada letra al texto escrito.
+    llano, sitio = [], []
+    for i, c in enumerate(texto):
+        for x in sin_tildes(c):
+            llano.append(x)
+            sitio.append(i)
+    llano, sitio = "".join(llano), sitio + [len(texto)]
     desde = 0
-    while anterior := PEGADA.match(texto, desde):
-        separador = SEPARADOR.match(texto, anterior.end())
+    while anterior := PEGADA.match(llano, desde):
+        separador = SEPARADOR.match(llano, anterior.end())
         hueco, sigue = separador.group(), separador.end()
-        if RECUERDA.match(texto, sigue):
+        if RECUERDA.match(texto, sitio[sigue]):
             claro = not hueco or (anterior["lista"] and "?" in hueco)
-            return texto[sigue:] if claro else texto
-        siguiente = PEGADA.match(texto, sigue)
+            return texto[sitio[sigue]:] if claro else texto
+        siguiente = PEGADA.match(llano, sigue)
         # Tras «apaga la memoria», preguntar qué recuerda solo vale pegado: con hueco pide las dos cosas.
         if not siguiente or (hueco and siguiente["lista"] and not anterior["lista"]):
             break
         desde = sigue
-    resto = texto[desde:]
+    resto = texto[sitio[desde]:]
     return resto if desde and frase(resto) in ("apaga la memoria", "que recuerdas") else texto
 
 
