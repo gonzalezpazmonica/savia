@@ -17,7 +17,7 @@ Savia puede recordar reglas de tu trabajo entre una conversación y otra. **Vien
 - No usa los recuerdos por su cuenta al empezar una conversación.
 - No entiende «olvida el 2».
 - No pregunta en `claude -p`, en subagentes ni en sesiones en segundo plano.
-- Con una versión de Claude Code sin comprobar no guarda ni enseña nada; te lo dice una vez en cada conversación.
+- Con una versión de Claude Code sin comprobar no guarda ni enseña nada; te lo dice una vez en cada conversación en el terminal y, en el escritorio o el editor, cuando preguntas **¿qué recuerdas?**.
 - No distingue una tarea programada de un mensaje tuyo: puede dejarte una pregunta esperando, que no guarda nada si no la contestas.
 
 ## Qué no debes esperar de ella
@@ -35,6 +35,8 @@ Escribe **apaga la memoria**. Lo guardado no se borra. También vale si en la ca
 Usa solo frases inventadas.
 
 **Antes (quien la prepara, en el ordenador, una sola vez):**
+
+Si Claude Code pregunta si la carpeta es de confianza, acéptalo. Si tienes un horario sin avisos o un bloqueo nocturno, haz la prueba fuera de él: dentro, las preguntas se rechazan.
 
 1. Hacer una copia aparte de Savia y registrar en su `.claude/settings.json` los cuatro hooks `cortex-memory-*`: ya vienen en la rama, sin registrar. El parche del registro se entrega aparte. La Savia de diario no se toca.
 2. Desde una sesión de Claude Code dentro de esa copia: `python3 scripts/cortex-memory.py on` y `python3 scripts/cortex-memory.py status`. Tiene que decir «Memoria: encendida en la configuración», «comprobada» y «Cortex: responde».

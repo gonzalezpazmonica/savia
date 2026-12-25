@@ -974,7 +974,7 @@ sigue_encendida() { grep -q '"enabled": true' "$STATE/config.json"; }
   done
 }
 
-@test "large: diez mil frases pegadas se resuelven sin colgarse" {
+@test "large: siete mil frases pegadas se resuelven sin colgarse" {
   local m
   m="$(printf 'que recuerdas%.0s' $(seq 1 7000))apaga la memoria"
   SECONDS=0
