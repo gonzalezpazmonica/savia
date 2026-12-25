@@ -79,7 +79,7 @@ bash scripts/savia-shield-setup.sh
 export ANTHROPIC_BASE_URL=http://127.0.0.1:8443
 ```
 
-Baldintzak: Python 3.12+, Ollama, jq, gutxienez 8GB RAM. Instalazio osorik gabe: 1 eta 3 geruzak (regex + auditoria) beti funtzionatzen dute.
+Baldintzak: Python 3.11+, Ollama, jq, gutxienez 8GB RAM. Instalazio osorik gabe: 1 eta 3 geruzak (regex + auditoria) beti funtzionatzen dute.
 
 ## 5 konfidentzialtasun mailak
 
