@@ -1,356 +1,476 @@
 #!/usr/bin/env python3
-"""readonly_command_judge.py — SE-354: juzga cada orden de una línea de shell por
-separado en una sesión de solo lectura. La consulta solo exime a su propia orden.
+"""readonly_command_judge.py — SE-354: en una sesión de solo lectura solo pasan las
+consultas de esta lista. Todo lo demás se bloquea.
 
-Usa el analizador de scripts/lib/git_op_targets.py. Se llama DESPUÉS del filtro
-por líneas del hook y solo puede añadir bloqueos.
+La línea se trocea con una gramática reducida a propósito: palabras literales,
+comillas, `$HOME`/`$PWD`, `; && || | ( )`, redirecciones a /dev/null y heredocs sin
+expansiones. Lo que no cabe en ella (sustituciones, otras variables, `$'…'`, llaves
+de expansión, `&`, `((`…) no se interpreta: bloquea. Después, cada orden tiene que
+estar en la lista con opciones conocidas.
+
+Añadir una consulta: una entrada aquí, su caso en
+tests/test-se354-solo-lectura-por-orden.bats y PR con revisión humana.
 
 Uso:    readonly_command_judge.py   (la orden llega por stdin)
-Salida: 0 = nada que bloquear; 3 = orden que modifica; 4 = no se puede analizar
-        (detalle en stdout). Cualquier otro código también bloquea en el hook.
+Salida: 0 = todo son consultas; 3 = orden u opción fuera de la lista; 4 = no se
+        puede analizar (motivo en stdout). Cualquier otro código también bloquea.
 """
-import os
 import re
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from git_op_targets import ASSIGN_RE, ParseError, lex  # noqa: E402
 
-MAX_DEPTH = 6
-DYN = "\x00"  # parte de una palabra cuyo valor no se ve
-# Mismas listas que el hook, ancladas al principio de UNA orden.
-CONSULTA = re.compile(r"git (status|log|diff|show|fetch|rev-parse|branch|remote|ls-files|check-ignore) "
-                      r"|(ls|cat|grep|rg|find|wc|head|tail|awk|jq) |sed -n |python3? -c |bash -n ")
-MUTACION = re.compile(r"^git (push|commit|merge|rebase|reset --hard|checkout \.|clean|stash)"
-                      r"|^(rm|mv|cp) |install|^npm +i|apply_patch")
-SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
-# Opciones reconocidas. En un shell o envoltorio, cualquier otra bloquea.
-SHELL_FLAGS = set("abcefhiklmnprstuvxBCDEHPT")
-SHELL_LONG = {"--posix", "--norc", "--noprofile", "--restricted", "--login", "--noediting",
-              "--verbose", "--debugger", "--version", "--help"}
-SHELL_LONG_VALUE = {"--rcfile", "--init-file"}
-# nombre: (letras sin valor, letras con valor, largas sin valor, largas con valor)
-WRAPPERS = {
-    "sudo": ("AbBEHiKknNPSsVvl", "CDghpRrTtUu",
-             "askpass background bell preserve-env set-home login reset-timestamp remove-timestamp "
-             "non-interactive no-update preserve-groups stdin shell version validate list help",
-             "close-from chdir group host prompt chroot role type command-timeout other-user user"),
-    "doas": ("Lns", "aCu", "", ""),
-    "env": ("i0v", "uCSa",
-            "ignore-environment null debug help version list-signal-handling default-signal "
-            "ignore-signal block-signal", "unset chdir split-string argv0"),
-    "command": ("pvV", "", "", ""),
-    "builtin": ("", "", "", ""),
-    "exec": ("cl", "a", "", ""),
-    "nohup": ("", "", "help version", ""),
-    "setsid": ("cfwhV", "", "ctty fork wait help version", ""),
-    # sin -o/--output: escribe un fichero
-    "time": ("apvqV", "f", "append portability verbose quiet help version", "format"),
-    "timeout": ("vfp", "sk", "foreground preserve-status verbose help version", "signal kill-after"),
-    "nice": ("", "n", "help version", "adjustment"),
-    "ionice": ("thV", "cnpPu", "ignore help version", "class classdata pid pgid uid"),
-    "stdbuf": ("", "ioe", "help version", "input output error"),
-    "xargs": ("0rtpxo", "InLPsdEa",
-              "null no-run-if-empty verbose interactive exit open-tty show-limits help version "
-              "replace eof max-lines",
-              "arg-file delimiter max-args max-procs max-chars process-slot-var"),
-    "flock": ("sxeunoFhV", "wEc",
-              "shared exclusive unlock nonblock nb no-fork close verbose help version",
-              "timeout wait conflict-exit-code command"),
-}
-OPTIONAL_GLUED = {"xargs": "iel"}  # el valor, si lo hay, va pegado
-RUNS_TEXT = {"env": ("S", "split-string"), "flock": ("c", "command")}  # el valor es una orden
-# Descriptor o entrada estándar como guion: la orden no está en un fichero que exista.
-STREAM = re.compile(r"/(dev/(stdin|fd/.*)|proc/.*/fd/.*)")
-STDIN = re.compile(r"/(dev/(stdin|fd/0)|proc/(self|thread-self)/fd/0)")
-LEADING = {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "}",
-           "fi", "done", "esac"}
-COMPOUND = {"{", "if", "while", "until", "for", "case", "select", "[["}
-DATA = {"for", "case", "select"}  # lo que sigue son datos; sus sustituciones ya se juzgan
-GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
-SINKS = {"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"}
+class Denied(Exception):
+    code = 3
 
 
-class Mutates(Exception):
-    pass
+class Unreadable(Denied):
+    code = 4
 
 
-class Unreadable(Exception):
-    pass
+# ── Troceado ─────────────────────────────────────────────────────────────────
+# Palabra: ("word", texto, comodín, entre_comillas). Si `comodín`, lleva un * ? [ sin comillas.
+PLAIN = re.compile(r"""[^\x00-\x20\x7f\\'"$`<>&|;()*?\[{}]+""")
+QUOTED = re.compile(r'[^"$`\\\x00]+')
+KNOWN_VAR = re.compile(r"\$(?:\{(HOME|PWD)\}|(HOME|PWD)(?![A-Za-z0-9_]))")
+SPECIAL = re.compile(r"""[A-Za-z0-9_{(\[@*#?$!\-'"]""")  # tras `$`: expansión
+OPERATOR = re.compile(r"&&|\|\||\|&|;;|[;|()\n]")
+REDIRECT = re.compile(r"<<<|<<-|<<|<>|<&|>>|>&|>\||&>>|&>|<|>")
+NO_WRITE = "Escribe el valor literal y lanza cada consulta por separado."
 
 
-def word_text(segs):
-    return "".join(v if k == "lit" else "~" + v if k == "tilde" else DYN for k, v in segs)
+def variable(s, i, quoted):
+    """s[i] == '$'. Solo `$HOME`, `$PWD` y un `$` que no expande nada."""
+    m = KNOWN_VAR.match(s, i)
+    if m:
+        return "/" + (m.group(1) or m.group(2)), m.end()
+    following = s[i + 1:i + 2]
+    if following and following != "\\" and (not SPECIAL.match(following) or (quoted and following in "\"'")):
+        return "$", i + 1
+    if not following:
+        return "$", i + 1
+    raise Unreadable("sustituciones y variables («$…», salvo $HOME y $PWD). " + NO_WRITE)
 
 
-def judge(command, depth=0):
-    if depth > MAX_DEPTH:
-        raise Unreadable("demasiados niveles de subórdenes")
-    if re.search(r"\$'[^'\n]*\\'", command):
-        raise Unreadable("comillas $'…' con una comilla escapada")
-    try:
-        tokens = lex(command)
-    except (ParseError, RecursionError) as e:
-        raise Unreadable(str(e)) from None
-    current, piped = [], False
-    for tok in tokens + [("op", ";")]:
-        if tok[0] != "op":
-            current.append(tok)
-            continue
-        if current:
-            simple(current, depth, piped)
-        current, piped = [], tok[1] in ("|", "|&") or (piped and tok[1] == "(")
+def tokens_of(s):
+    tokens, parts, heredocs = [], [], []
+    word = glob = quoted = False
+    i, n = 0, len(s)
 
+    def flush():
+        nonlocal word, glob, quoted
+        if word:
+            text = "".join(parts)
+            if heredocs and heredocs[-1]["delim"] is None:
+                if "/HOME" in text or "/PWD" in text:
+                    raise Unreadable("un delimitador de heredoc con variables. " + NO_WRITE)
+                heredocs[-1].update(delim=text, quoted=quoted)
+            else:
+                tokens.append(("word", text, glob, quoted))
+        parts.clear()
+        word = glob = quoted = False
 
-def inspect(segs, depth):
-    """Sustituciones escondidas dentro de una palabra."""
-    for kind, val in segs:
-        if kind == "sub":
-            judge(val, depth + 1)
-        elif kind == "var" and val.startswith(("?arith:", "?complex:")):
-            inner = val.split(":", 1)[1]
-            if "`" in inner or re.search(r"\$\((?!\()|[<>]\(", inner) \
-                    or (val.startswith("?complex:") and (inner.count("'") % 2 or inner.count('"') % 2)):
-                raise Unreadable("sustitución dentro de ${…} o $((…))")
-
-
-def simple(tokens, depth, piped):
-    words, redir, stdin = [], None, None
-    for tok in tokens:
-        kind = tok[0]
-        if kind == "redir":
-            redir = tok[1]
-        elif kind == "procsub":
-            judge(tok[1], depth + 1)
-            words.append(DYN)
-            redir = None
-        elif kind == "heredoc":
-            body = tok[1]["body"]
-            if not tok[1]["quoted"] and ("$(" in body or "`" in body):
-                raise Unreadable("heredoc sin comillas con sustituciones")
-            stdin = body
-        else:
-            inspect(tok[1], depth)
-            text = word_text(tok[1])
-            if redir is None:
-                words.append(text)
+    while i < n:
+        m = PLAIN.match(s, i)
+        if m:
+            if not word and m.group(0).startswith("#"):
+                end = s.find("\n", i)
+                i = n if end < 0 else end
                 continue
-            if redir == "<<<":
-                stdin = text
-            elif ">" in redir:  # también dentro de [[ … ]]: no se distingue con certeza
-                if not (text in SINKS or (redir == ">&" and re.fullmatch(r"\d+-?|-", text))):
-                    raise Mutates("redirección a fichero: %s %s" % (redir, text.replace(DYN, "$…")))
-            redir = None
-    words = command_words(words)
-    if words and words[0] not in DATA:
-        argv(words, depth, piped, stdin)
-
-
-def command_words(words):
-    """Quita palabras clave y asignaciones hasta el nombre de la orden."""
-    k = 0
-    while k < len(words):
-        word = words[k]
-        if word in LEADING or ASSIGN_RE.match(word):
-            k += 1
-        elif word == "function":  # el nombre no es una orden; el cuerpo sí se juzga
-            k += 2
-        elif word == "coproc":  # solo hay nombre si sigue una orden compuesta
-            k += 2 if words[k + 2:k + 3] and words[k + 2] in COMPOUND else 1
-        elif word == "time":
-            k += 1
-            while words[k:k + 1] in (["-p"], ["--"]):
-                k += 1
+            parts.append(m.group(0))
+            word, i = True, m.end()
+            continue
+        c = s[i]
+        if c in " \t":
+            flush()
+            i += 1
+        elif c == "\\":
+            following = s[i + 1:i + 2]
+            if following == "\n" and (i == 0 or s[i - 1] in " \t"):
+                i += 2  # continuación entre palabras
+            elif following in ("", "\n", "\x00"):
+                raise Unreadable("una barra invertida que parte una palabra. Escríbela entera.")
+            else:
+                parts.append(following)
+                word = quoted = True
+                i += 2
+        elif c == "'":
+            end = s.find("'", i + 1)
+            if end < 0:
+                raise Unreadable("comillas sin cerrar. Escribe la orden completa.")
+            parts.append(s[i + 1:end])
+            word = quoted = True
+            i = end + 1
+        elif c == '"':
+            word = quoted = True
+            i += 1
+            while True:
+                m = QUOTED.match(s, i)
+                if m:
+                    parts.append(m.group(0))
+                    i = m.end()
+                d = s[i:i + 1]
+                if d == '"':
+                    i += 1
+                    break
+                if d == "$":
+                    value, i = variable(s, i, True)
+                    parts.append(value)
+                elif d == "\\" and s[i + 1:i + 2] not in ("", "\n"):
+                    following = s[i + 1]
+                    parts.append(following if following in '$`"\\' else "\\" + following)
+                    i += 2
+                else:
+                    raise Unreadable("comillas sin cerrar o con sustituciones. " + NO_WRITE)
+        elif c == "$":
+            value, i = variable(s, i, False)
+            parts.append(value)
+            word = True
+        elif c in "*?[":
+            parts.append(c)
+            word = glob = True
+            i += 1
+        elif c in "{}":
+            # `{a,b}` y `{1..3}` crean palabras nuevas; `@{u}` o `stash@{0}` no.
+            end = s.find("}", i)
+            inner = s[i + 1:end] if c == "{" and end >= 0 else ""
+            if "," in inner or ".." in inner or "{" in inner:
+                raise Unreadable("llaves que se expanden («{a,b}»). Escribe cada argumento.")
+            parts.append(c)
+            word, i = True, i + 1
+        elif c == "`":
+            raise Unreadable("sustituciones con «`…`». " + NO_WRITE)
+        elif c == "&" and s[i + 1:i + 2] not in ("&", ">"):
+            raise Unreadable("órdenes en segundo plano («&»). Lánzalas una detrás de otra.")
+        elif s.startswith("((", i) or s.startswith(("<(", ">("), i):
+            raise Unreadable("«((», «<(» y «>(». Usa una tubería o dos órdenes.")
+        elif c in "<>" or s.startswith("&>", i):
+            text = "".join(parts)
+            if word and not quoted and text.startswith("{") and text.endswith("}"):
+                raise Unreadable("redirecciones con «{nombre}». Quítalo.")
+            if word and not quoted and text.isdigit():
+                parts.clear()  # descriptor: `2>`
+                word = False
+            flush()
+            op = REDIRECT.match(s, i).group(0)
+            i += len(op)
+            if op in ("<<", "<<-"):
+                heredocs.append({"delim": None, "strip": op == "<<-", "quoted": False})
+            else:
+                tokens.append(("redir", op))
+        elif OPERATOR.match(s, i):
+            flush()
+            op = OPERATOR.match(s, i).group(0)
+            tokens.append(("op", op))
+            i += len(op)
+            if op == "\n" and heredocs:
+                i = skip_bodies(s, i, heredocs)
         else:
-            break
-    return words[k:]
+            raise Unreadable("caracteres de control. Reescribe la orden como texto normal.")
+    flush()
+    if heredocs:
+        raise Unreadable("un heredoc sin cuerpo o sin cerrar. Usa un fichero que ya exista.")
+    return tokens
 
 
-def program(word):
-    """Nombre de la orden; lo que no se ve con certeza no se juzga: se bloquea."""
-    if word in ("[", "[["):
-        return word
-    name = os.path.basename(word)
-    if name.startswith("-"):
-        raise Unreadable("el nombre de la orden empieza por «-»")
-    if not name or DYN in name or re.search(r"[*?{\\]", name) or name.startswith("$"):
-        raise Unreadable("el nombre de la orden no es literal")
-    return name
+def skip_bodies(s, i, heredocs):
+    """Los cuerpos son datos. Sin comillas en el delimitador, bash los expande."""
+    n = len(s)
+    for doc in heredocs:
+        while True:
+            if i >= n or doc["delim"] is None:
+                raise Unreadable("un heredoc sin cerrar. Cierra el delimitador.")
+            end = s.find("\n", i)
+            end = n if end < 0 else end
+            line, i = s[i:end], end + 1
+            if (line.lstrip("\t") if doc["strip"] else line) == doc["delim"]:
+                break
+            if not doc["quoted"] and any(c in line for c in "$`\\"):
+                raise Unreadable("un heredoc que expande su texto. Pon el delimitador entre comillas.")
+    heredocs.clear()
+    return i
 
 
-def literal(text):
-    if DYN in text:
-        raise Unreadable("texto que se ejecuta y no es literal")
-    return text
+# ── Lista de consultas ───────────────────────────────────────────────────────
+# Ninguna de sus opciones escribe ficheros ni ejecuta programas.
+ANY_OPTION = set("""ls cat head tail wc grep egrep fgrep cut tr nl paste comm rev tac column diff
+    cmp stat du df basename dirname realpath readlink pwd cd echo sleep true false : which type jq
+    whoami id uname ps sha256sum sha1sum md5sum od""".split())
 
 
-def argv(words, depth, piped, stdin):
-    """Juzga una orden ya troceada."""
-    if depth > MAX_DEPTH:
-        raise Unreadable("demasiados niveles de subórdenes")
-    name, args = program(words[0]), words[1:]
-    if name == "eval":
-        judge(literal(" ".join(args)), depth + 1)
-        return
-    if name in SHELLS:
-        shell(name, args, depth, piped, stdin)
-    elif name in (".", "source"):
-        source(args, depth, piped, stdin)
-    elif name in WRAPPERS:
-        wrapper(name, args, depth, piped, stdin)
-    elif name == "find":
-        for k, a in enumerate(args):
-            if a in ("-exec", "-execdir", "-ok", "-okdir"):
-                inner = []
-                for b in args[k + 1:]:
-                    if b in (";", "+"):
+class Options:
+    """Opciones de consulta conocidas. `short`: letras sin valor; `valued`: letras cuyo
+    valor puede ir pegado; `long`: largas, exactas (sin abreviar)."""
+
+    def __init__(self, short="", long="", valued=""):
+        self.short, self.valued, self.long = set(short), set(valued), set(long.split())
+
+    def check(self, label, args):
+        for word in args:
+            a = word[1]
+            if not a.startswith("-") or a in ("-", "--"):
+                continue
+            if a.startswith("--"):
+                known = a[2:].partition("=")[0] in self.long
+            else:
+                known = True
+                for c in a[1:]:
+                    if c in self.valued:
                         break
-                    inner.append(b)
-                if inner:
-                    argv(inner, depth + 1, False, None)
-    elif name == "git":
-        k = 0
-        while k < len(args) and args[k].startswith("-"):
-            k += 2 if args[k] in GIT_VALUE_OPTS else 1
-        args = args[k:]
-        if args and DYN in args[0]:
-            raise Unreadable("subcomando de git no literal")
-    line = " ".join([name] + args).replace(DYN, "$…") + " "
-    if not CONSULTA.match(line) and MUTACION.search(line):
-        raise Mutates(line.strip())
+                    known = known and c in self.short
+            if not known:
+                raise Denied("la opción «%s» de «%s» no es de consulta conocida. Usa la orden sin ella."
+                             % (a[:60], label))
 
 
-def stream_script(path, depth, piped, stdin):
-    """Guion que llega por un descriptor: se juzga lo que se ve o se bloquea."""
-    if STDIN.fullmatch(path) and stdin is not None:
-        judge(literal(stdin), depth + 1)
-    else:
-        raise Unreadable("guion que llega por un descriptor y no se ve")
+DIGITS = "0123456789"
+HISTORY = Options(
+    short="pusbwaiEFPRz" + DIGITS, valued="nUSGLMCl",
+    long="""oneline stat numstat shortstat dirstat name-only name-status graph all decorate
+    no-decorate format pretty abbrev abbrev-commit no-abbrev-commit date relative-date since until
+    after before author committer grep invert-grep regexp-ignore-case all-match extended-regexp
+    fixed-strings follow reverse no-merges merges first-parent max-count skip cached staged no-index
+    check summary patch no-patch unified ignore-all-space ignore-space-change ignore-blank-lines
+    color no-color word-diff color-words diff-filter merge-base left-right cherry-pick cherry-mark
+    count no-ext-diff no-textconv find-renames exit-code quiet branches tags remotes relative
+    include-untracked""")
+GIT = {
+    "status": Options("sbvz", "short branch porcelain untracked-files ignored long verbose", "u"),
+    "log": HISTORY, "diff": HISTORY, "show": HISTORY,
+    "rev-parse": Options("q", """show-toplevel abbrev-ref short verify is-inside-work-tree git-dir
+        git-common-dir show-prefix quiet symbolic-full-name"""),
+    "rev-list": Options(DIGITS, "count left-right max-count all no-merges merges first-parent since until objects", "n"),
+    "ls-files": Options("modcsziukt", "others modified deleted exclude-standard cached ignored stage error-unmatch", "x"),
+    "ls-tree": Options("rdtlz", "name-only long"),
+    "blame": Options("ewslbp", "line-porcelain porcelain date", "LMC"),
+    "describe": Options("", "tags always abbrev long dirty match contains all"),
+    "merge-base": Options("a", "is-ancestor fork-point octopus all independent"),
+    "cat-file": Options("ptse"),
+    "for-each-ref": Options("", "format sort count contains merged no-merged points-at"),
+    "show-ref": Options("qd", "heads tags verify quiet head hash"),
+    "check-ignore": Options("vqn", "no-index verbose quiet non-matching"),
+    "shortlog": Options("sne", "all since until summary numbered email no-merges"),
+    "count-objects": Options("vH", "verbose human-readable"),
+    "name-rev": Options("", "name-only tags refs always"),
+    "grep": Options("nilcwvEFPhHIoqz" + DIGITS, """cached untracked line-number count
+        files-with-matches name-only ignore-case word-regexp no-color color heading break""", "eABCf"),
+}
+# Solo sus formas de listado.
+GIT_FORMS = {
+    "stash": {"list": HISTORY, "show": HISTORY},
+    "worktree": {"list": Options("vz", "porcelain verbose")},
+}
+BRANCH = Options("arvl", """list all remotes verbose show-current contains merged no-merged points-at
+    sort format color no-color""")
+TAG = Options("ln" + DIGITS, "list contains merged no-merged points-at sort format column")
+TAKES_NAME = ("--contains", "--merged", "--no-merged", "--points-at")
+
+GH_FLAGS = """--repo -R --json --jq -q --template --help"""
+GH_LIST = GH_FLAGS + " --limit -L --state -s --author -A --assignee -a --label -l --search -S"
+GH = {
+    "pr view": GH_FLAGS + " --comments -c",
+    "pr list": GH_LIST + " --base -B --head -H --draft",
+    "pr diff": GH_FLAGS + " --name-only --patch --color",
+    "pr checks": GH_FLAGS + " --required --watch",
+    "pr status": GH_FLAGS + " --conflict-status -c",
+    "issue view": GH_FLAGS + " --comments -c",
+    "issue list": GH_LIST,
+    "issue status": GH_FLAGS,
+    "run list": GH_FLAGS + " --limit -L --branch -b --workflow --status -s --event --commit -c --user -u --all",
+    "run view": GH_FLAGS + " --log --log-failed --job -j --verbose -v --exit-status --attempt -a",
+    "release list": GH_FLAGS + " --limit -L",
+    "release view": GH_FLAGS,
+    "workflow list": GH_FLAGS + " --limit -L --all -a",
+    "workflow view": GH_FLAGS + " --yaml --ref",
+    "repo view": GH_FLAGS + " --branch -b",
+    "repo list": GH_FLAGS + " --limit -L",
+    "label list": GH_FLAGS + " --limit -L --search -S",
+    "auth status": "--hostname -h",
+}
+for kind in ("prs", "issues", "repos", "code", "commits"):
+    GH["search " + kind] = GH_LIST + " --owner --match --language"
+
+SIMPLE = {
+    "sort": Options("nrukthVfbscCMgdizm", """numeric-sort reverse unique key field-separator
+        human-numeric-sort version-sort ignore-case check ignore-leading-blanks stable""", "kt"),
+    "rg": Options("nilcvwxsSFqoHINLUPau.0" + DIGITS, """line-number no-line-number ignore-case smart-case
+        case-sensitive files-with-matches files-without-match count count-matches invert-match word-regexp
+        fixed-strings glob iglob type type-not type-list hidden no-ignore files after-context
+        before-context context max-count max-depth only-matching with-filename no-filename no-heading
+        heading multiline pcre2 sort sortr json stats color column vimgrep trim replace regexp file""",
+                  "eEfgtTABCmMjrd"),
+    "tree": Options("adfhsDpugiNFC", "dirsfirst noreport gitignore prune", "LIP"),
+    "file": Options("bihL", "brief mime mime-type mime-encoding dereference"),
+}
+FIND = set("""-name -iname -path -ipath -type -maxdepth -mindepth -size -mtime -mmin -ctime -cmin
+    -atime -amin -newer -user -group -perm -empty -print -print0 -printf -not -o -a -and -or -prune
+    -regex -iregex -regextype -lname -links -readable -writable -executable -quit -ls -follow -xdev
+    -mount -daystart -L -H -P""".split())
+TEST = set("-e -f -d -s -r -w -x -L -h -z -n -eq -ne -lt -le -gt -ge -a -o".split())
+VERSION_ONLY = set("python3 python node npm bash bats jq git gh rg".split())
+SED_PRINT = re.compile(r"(?:(?:\d+|\$)(?:,(?:\d+|\$))?p;?)+")
+HINTS = {
+    "awk": "Usa grep, cut o sed -n 'N,Mp'.",
+    "xargs": "Usa grep -r o rg, que recorren varios ficheros.",
+    "python": "Usa jq para JSON y grep para texto.",
+    "python3": "Usa jq para JSON y grep para texto.",
+    "bash": "Lee el guion con cat o sed -n.",
+    "sh": "Lee el guion con cat o sed -n.",
+    "curl": "Usa gh pr view, gh issue view o gh run view.",
+}
+GENERIC = "Usa ls, cat, grep, rg, find, git status/log/diff/show o gh pr view; lo que modifica no cabe en esta sesión."
 
 
-def script(path, depth, piped, stdin):
-    norm = os.path.normpath(path)
-    if STREAM.fullmatch(norm):
-        stream_script(norm, depth, piped, stdin)
-    elif not os.path.basename(path).strip(DYN):
-        raise Unreadable("guion que no se ve")
+def outside(segment, hint=GENERIC):
+    return Denied("«%s» no está en la lista de consultas. %s" % (segment[:120], hint))
 
 
-def source(args, depth, piped, stdin):
-    if args[:1] == ["--"]:
-        args = args[1:]
-    if not args:
+def no_glob(label, args):
+    """Un comodín que puede expandirse a una opción esconde lo que se ejecuta."""
+    for _, text, glob, _ in args:
+        if glob and text[0] in "-*?[":
+            raise Denied("el comodín «%s» de «%s» puede convertirse en una opción. Ponlo entre comillas "
+                         "o antepón la carpeta (./*)." % (text[:60], label))
+
+
+def git(args, segment):
+    words = [w[1] for w in args]
+    k = 0
+    while words[k:] and words[k] in ("-C", "--no-pager", "-P", "--no-optional-locks"):
+        k += 2 if words[k] == "-C" else 1
+    if not words[k:]:
+        raise outside(segment)
+    sub, rest = words[k], args[k + 1:]
+    tail = words[k + 1:]
+    label = "git " + sub
+    if sub in ("--version", "version") and not tail:
         return
-    if args[0].startswith("-"):
-        raise Unreadable("opción no reconocida al cargar un guion")
-    script(args[0], depth, piped, stdin)
-
-
-def shell(name, args, depth, piped, stdin):
-    flags, noexec, rcfile, k = set(), False, None, 0
-    while k < len(args) and args[k].startswith(("-", "+")) and args[k] not in ("-", "--"):
-        a = args[k]
-        k += 1
-        if a.startswith("--"):
-            if a in SHELL_LONG_VALUE:
-                rcfile = args[k] if k < len(args) else None
-                k += 1
-            elif a not in SHELL_LONG:
-                raise Unreadable("opción de %s no reconocida: %s" % (name, a.replace(DYN, "$…")))
-            continue
-        on = a[0] == "-"
-        for c in a[1:]:
-            if c in "oO":  # cada una consume el argumento siguiente
-                if c == "o" and k < len(args) and args[k] == "noexec":
-                    noexec = on
-                k += 1
-                continue
-            if c not in SHELL_FLAGS:
-                raise Unreadable("opción de %s no reconocida: %s" % (name, a.replace(DYN, "$…")))
-            if c == "n":
-                noexec = on
-            elif on or c in "cs":
-                flags.add(c)
-    if args[k:k + 1] in (["--"], ["-"]):
-        k += 1
-    rest = args[k:]
-    if "i" in flags and rcfile is not None and (DYN in rcfile or STREAM.fullmatch(rcfile)):
-        stream_script(rcfile, depth, piped, stdin)
-    if noexec and "i" not in flags:  # un shell interactivo ignora -n
+    if sub in GIT:
+        GIT[sub].check(label, rest)
         return
-    if "c" in flags:
-        if not rest:
-            raise Unreadable("%s -c sin orden visible" % name)
-        judge(literal(rest[0]), depth + 1)
-    elif rest and "s" not in flags:
-        script(rest[0], depth, piped, stdin)
-    elif stdin is not None:
-        judge(literal(stdin), depth + 1)
-    elif piped:
-        raise Unreadable("%s lee la orden de una tubería" % name)
-
-
-def option(name, args, k):
-    """Lee la opción args[k]: (opción, valor o None, índice siguiente). Si no la
-    reconoce, bloquea."""
-    short, short_value, long_flags, long_value = WRAPPERS[name]
-    a = args[k]
-    unknown = Unreadable("opción de %s no reconocida: %s" % (name, a.replace(DYN, "$…")))
-    if a.startswith("--"):
-        key, eq, value = a[2:].partition("=")
-        if key in long_value.split():
-            if eq:
-                return key, value, k + 1
-            return key, args[k + 1] if k + 1 < len(args) else None, k + 2
-        if key in long_flags.split():
-            return key, None, k + 1
-        raise unknown
-    if name == "nice" and re.fullmatch(r"-\d+", a):
-        return a, None, k + 1
-    for j, c in enumerate(a[1:], 1):
-        if c in short_value:
-            if a[j + 1:]:
-                return c, a[j + 1:], k + 1
-            return c, args[k + 1] if k + 1 < len(args) else None, k + 2
-        if c in OPTIONAL_GLUED.get(name, ""):
-            break
-        if c not in short:
-            raise unknown
-    return a, None, k + 1
-
-
-def wrapper(name, args, depth, piped, stdin):
-    k, positionals, options = 0, int(name in ("timeout", "flock")), True
-    while k < len(args):
-        a = args[k]
-        if options and a == "--":
-            options, k = False, k + 1
-        elif options and a.startswith("-") and a != "-":
-            key, value, k = option(name, args, k)
-            if value is not None and key in RUNS_TEXT.get(name, ()):
-                judge(literal(" ".join([value] + args[k:])), depth + 1)
-                return
-            if name == "command" and set(a[1:]) & set("vV"):
-                return
-        elif a == "-" or ASSIGN_RE.match(a):
-            k += 1
-        elif positionals:  # duración de timeout, fichero de flock
-            positionals -= 1
-            k += 1
-        else:  # la orden envuelta; lo que la sigue son sus argumentos
-            argv(args[k:], depth + 1, piped, stdin)
+    if sub in GIT_FORMS and tail and tail[0] in GIT_FORMS[sub]:
+        GIT_FORMS[sub][tail[0]].check(label, rest[1:])
+        return
+    if sub == "reflog" and tail[:1] not in (["expire"], ["delete"], ["drop"], ["write"]):
+        HISTORY.check(label, rest)
+        return
+    if sub in ("branch", "tag"):
+        (BRANCH if sub == "branch" else TAG).check(label, rest)
+        listing = any(a in ("--list", "-l") or (sub == "tag" and re.fullmatch(r"-n\d*", a)) for a in tail)
+        if listing or all(a.startswith("-") or (j and tail[j - 1] in TAKES_NAME) for j, a in enumerate(tail)):
             return
+    if sub == "remote" and (tail in ([], ["-v"]) or (
+            len(tail) == 2 and tail[0] in ("get-url", "show") and re.fullmatch(r"[\w.][\w.-]*", tail[1]))):
+        return
+    if sub == "config":
+        scope = {"--global", "--local", "--system", "--worktree", "--show-origin", "--show-scope", "-z"}
+        mode = [a for a in tail if a.startswith("-") and a not in scope]
+        if mode and set(mode) <= {"--get", "--get-all", "--get-regexp", "--list", "-l"}:
+            return
+    raise outside(segment, "De git solo pasan sus formas de consulta (status, log, diff, show, blame, "
+                           "branch, config --get…). Usa una de ellas.")
+
+
+def gh(args, segment):
+    words = [w[1] for w in args]
+    if words == ["--version"]:
+        return
+    name = " ".join(words[:2])
+    if name not in GH:
+        raise outside(segment, "De gh solo pasan sus consultas (pr, issue, run, release, repo view/list…). "
+                               "Usa una de ellas.")
+    allowed = set(GH[name].split())
+    for a in words[2:]:
+        if a.startswith("-") and not (a.partition("=")[0] in allowed or re.fullmatch(r"-L\d+", a)):
+            raise Denied("la opción «%s» de «gh %s» no es de consulta conocida. Usa la orden sin ella, "
+                         "con cada opción por separado." % (a[:60], name))
+
+
+def judge_order(words):
+    """Una orden simple: [("word", texto, comodín, comillas), …]."""
+    name, args = words[0][1], words[1:]
+    texts = [w[1] for w in args]
+    segment = " ".join(w[1] for w in words)
+    if texts == ["--version"] and name in VERSION_ONLY or name in ANY_OPTION:
+        return
+    if name not in ("git", "gh", "find", "sed", "uniq", "date", "test", "[") and name not in SIMPLE:
+        raise outside(segment, HINTS.get(name, GENERIC))
+    no_glob(name, args)
+    if name in SIMPLE:
+        SIMPLE[name].check(name, args)
+    elif name == "git":
+        git(args, segment)
+    elif name == "gh":
+        gh(args, segment)
+    elif name == "find":
+        for a in texts:
+            if a.startswith("-") and a not in FIND and not a[1:].isdigit():
+                raise Denied("«%s» de «find» no es de consulta. Usa find solo para listar (-name, -type, "
+                             "-maxdepth…)." % a[:60])
+    elif name in ("test", "["):
+        for a in texts:
+            if a.startswith("-") and a not in TEST:
+                raise Denied("el operador «%s» de «%s» no está en la lista. Usa -f, -d, -e, -n o -z."
+                             % (a[:60], name))
+    elif name == "sed":
+        if not (len(texts) >= 2 and texts[0] == "-n" and SED_PRINT.fullmatch(texts[1])
+                and not any(a.startswith("-") for a in texts[2:])):
+            raise outside(segment, "De sed solo pasa imprimir líneas. Usa sed -n 'N,Mp' fichero.")
+    elif name == "uniq":
+        Options("cdui").check(name, args)
+        if len([a for a in texts if not a.startswith("-")]) > 1:
+            raise outside(segment, "El segundo fichero de uniq es de salida. Usa uniq con uno solo.")
+    elif name == "date":
+        Options("uRI", "date utc iso-8601 rfc-3339 rfc-email reference", "dIr").check(name, args)
+        for j, a in enumerate(texts):
+            if not a.startswith(("-", "+")) and not (j and texts[j - 1] in ("-d", "--date", "-r", "--reference")):
+                raise outside(segment, "date con un argumento suelto cambia el reloj. Usa date +FORMATO.")
+
+
+def redirect(op, target):
+    if op in (">", ">>", ">|", "&>", "&>>", "<>"):
+        ok = op != "<>" and target == "/dev/null"
+    elif op == ">&":
+        ok = target == "/dev/null" or re.fullmatch(r"\d+-?|-", target)
+    elif op == "<&":
+        ok = re.fullmatch(r"\d+-?|-", target)
+    else:  # `<` y `<<<`: entrada. /dev/tcp y /dev/udp abren conexiones.
+        ok = op == "<<<" or not target.startswith(("/dev/tcp", "/dev/udp"))
+    if not ok:
+        raise Denied("la redirección «%s %s» no es de consulta. Quítala y lee la salida; solo se puede "
+                     "escribir en /dev/null. Usa la orden sin ella." % (op, target[:60]))
+
+
+def judge(command):
+    if "\x00" in command:
+        raise Unreadable("un byte nulo. Reescribe la orden como texto normal.")
+    words, pending, orders = [], None, 0
+    for token in tokens_of(command) + [("op", ";")]:
+        if pending:
+            if token[0] != "word":
+                raise Unreadable("una redirección sin destino. Escribe la orden completa.")
+            redirect(pending, token[1])
+            pending = None
+        elif token[0] == "redir":
+            pending = token[1]
+        elif token[0] == "word":
+            words.append(token)
+        else:
+            if words and token[1] == "(":
+                raise Unreadable("definiciones de función. Lanza las órdenes directamente.")
+            if words:
+                judge_order(words)
+                orders += 1
+                words = []
+    if not orders:
+        raise Unreadable("una orden vacía. Escribe la consulta.")
 
 
 def main():
     try:
         judge(sys.stdin.buffer.read().decode("utf-8", "replace"))
-    except Mutates as e:
-        print(str(e)[:200])
-        return 3
-    except Unreadable as e:
-        print(str(e)[:200])
-        return 4
+    except Denied as e:
+        print(" ".join(str(e).split())[:300])
+        return e.code
     return 0
 
 

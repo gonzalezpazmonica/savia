@@ -1,11 +1,9 @@
 ---
-version_bump: patch
-section: Fixed
+version_bump: minor
+section: Changed
 ---
 
-### Fixed
+### Changed
 
-- Modo de solo lectura (SE-354): la exención de consulta alcanzaba a toda la línea. Ahora cada orden se juzga por separado y lo que no se puede analizar se bloquea con su motivo. Las consultas compuestas siguen pasando y el modo `full` no cambia.
-- En un shell (`bash -c …`) o un envoltorio (`sudo`, `env`, `timeout`…) una opción que no se reconoce también bloquea. Una redirección dentro de `[[ … ]]` cuenta como escritura.
-- El catálogo de órdenes que se consideran de modificación no se amplía: `find -delete`, `trap` o `busybox rm` siguen sin detectarse.
-- El análisis de órdenes muy largas deja de crecer con el cuadrado de su tamaño.
+- Modo de solo lectura (SE-354): pasa de bloquear una lista de órdenes a **permitir solo una lista corta de consultas** (ficheros y texto, consultas de `git` y de `gh`). Orden u opción desconocida, sustituciones, variables, envoltorios, intérpretes, redirecciones a fichero y líneas que no se pueden analizar se bloquean con un mensaje que dice qué parte no vale y qué usar. Antes pasaban, por ejemplo, `git fetch`, `python3 -c`, `awk` o `bash script.sh`; ya no. El modo `full` no cambia.
+- Ampliar la lista: entrada en `scripts/lib/readonly_command_judge.py`, pruebas y PR. No hay variable de entorno que la amplíe.

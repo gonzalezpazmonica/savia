@@ -171,3 +171,46 @@ La congelación del 2026-11-25 (`docs/ROADMAP.md`) prohíbe fases nuevas de auto
 - **Que el campo del agente no exista o cambie de nombre** entre versiones de Claude Code. *Mitigación:* E1 lo mide; un cambio de versión reejecuta S0, y sin campo el guard no se instala en ese frontend (no adivina).
 - **Lista blanca demasiado corta** para jueces que usan `python3 -c` o `awk`. Se añaden con test, nunca por patrón abierto; `python3 -c` no entra (ejecuta código arbitrario).
 - **Autoridad congelada.** Ver arriba; la operadora decide.
+
+## Enmienda 2026-12-25: en solo lectura solo pasan consultas conocidas
+
+**Motivo de la versión:** decisión humana — la operadora decidió el 2026-12-25, en pregunta interactiva: «Lista corta permitida».
+
+Sustituye, para `Bash`, al enfoque de lista de órdenes prohibidas del §Diseño y a su «whitelist read-safe» (incluido `git fetch`, que escribe referencias y deja de pasar). Dos revisiones seguidas encontraron formas nuevas de colar un cambio en una lista de prohibidas. El modo `full` no cambia.
+
+### Regla
+
+`scripts/lib/readonly_command_judge.py` bloquea por defecto. Una línea pasa solo si **cada** orden que contiene está en la lista, con opciones conocidas como de consulta.
+
+- **Gramática admitida:** palabras literales, comillas simples y dobles, `$HOME`, `$PWD`, `;`, saltos de línea, `&&`, `||`, `|`, paréntesis de agrupación, comentarios, redirecciones a `/dev/null` o entre descriptores, entrada con `<`, `<<<` y heredocs que no expanden.
+- **Bloquea siempre:** sustituciones, otras variables y asignaciones, `$'…'`, llaves de expansión, `eval`, `source`, funciones, alias, estructuras de control, `&`, envoltorios (`sudo`, `env`, `timeout`, `xargs`, `time`, `command`…), intérpretes con código o con guion, rutas en el nombre de la orden, redirección a fichero, entrada vacía o que no se puede trocear.
+
+### Qué pasa
+
+| Grupo | Órdenes | Opciones |
+|---|---|---|
+| Ficheros y texto | `ls cat head tail wc grep egrep fgrep cut tr nl paste comm rev tac column diff cmp stat du df basename dirname realpath readlink pwd cd echo sleep true false : which type jq whoami id uname ps sha256sum sha1sum md5sum od` | cualquiera (ninguna escribe ni ejecuta) |
+| Con lista de opciones | `sort rg tree file date uniq` | solo las de consulta; `uniq` con un fichero; `date` sin argumento suelto |
+| Listado | `find`, `test`, `[` | solo predicados u operadores de la lista |
+| Imprimir líneas | `sed -n 'N,Mp' fichero` | ninguna otra forma |
+| git | `status log diff show rev-parse rev-list ls-files ls-tree blame describe merge-base cat-file for-each-ref show-ref check-ignore shortlog count-objects name-rev grep reflog version`; `stash list/show`, `worktree list`; `branch` y `tag` en listado; `remote`, `remote -v/get-url/show`; `config --get*/--list` | solo las de consulta; delante solo `-C`, `--no-pager`, `-P`, `--no-optional-locks` |
+| gh | `pr view/list/diff/checks/status`, `issue view/list/status`, `run list/view`, `release list/view`, `workflow list/view`, `repo view/list`, `label list`, `search prs/issues/repos/code/commits`, `auth status` | solo las de consulta; nunca `--web` ni `--show-token` |
+| Versión | `python3 python node npm bash bats jq git gh rg` con `--version` | |
+
+### Añadir una consulta
+
+Una entrada en el juez, su caso que pasa y sus casos negativos en `tests/test-se354-solo-lectura-por-orden.bats`, y PR con revisión humana. No hay variable de entorno ni configuración que amplíe la lista. Antes de añadir una orden se comprueba que ninguna opción admitida escribe ficheros ni ejecuta programas.
+
+### Criterios de aceptación añadidos
+
+- **AC-6** Una orden u opción que no está en la lista bloquea (exit 2), también dentro de una línea compuesta.
+- **AC-7** Lo que no se puede trocear con certeza bloquea, con el motivo y la alternativa en el mensaje.
+- **AC-8** El análisis de líneas de varios MB crece de forma lineal.
+
+### Límites
+
+- **No es un aislamiento.** Juzga el texto de la orden; no ejecuta ni vigila procesos.
+- **La configuración ya existente manda.** Alias y funciones del perfil de shell, `PATH`, variables de entorno y la configuración de git, gh o rg de la máquina o del repositorio consultado pueden hacer que una consulta de la lista ejecute un programa. La sesión no puede crearlas desde `Bash`, pero no se comprueban. No usar este modo como defensa frente a un repositorio no fiable.
+- `git status` puede refrescar el índice; las consultas de `gh` y `git remote show` usan la red.
+- Solo cubre lo que el registro de hooks le envía: otras herramientas (MCP, p. ej.) quedan fuera, y OpenCode no tiene port (ver la enmienda PROPOSED de arriba, E6).
+- Se bloquean consultas legítimas habituales: `git fetch`, `gh api`, scripts del repositorio (`bash scripts/…`), `awk`, `curl`, `for`/`if` y cualquier orden con `$(…)` o variables propias.

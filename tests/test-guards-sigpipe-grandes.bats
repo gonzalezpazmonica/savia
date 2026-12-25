@@ -423,10 +423,13 @@ teardown() { cd "$ROOT" || return 1; }
   local h
   export SAVIA_PERMISSION_MODE=read-only
   printf '' | orden
-  for h in agent-git-discipline.sh validate-bash-global.sh permission-mode-gate.sh; do
+  for h in agent-git-discipline.sh validate-bash-global.sh; do
     run hook "$h"
     [ "$status" -eq 0 ]
   done
+  # En solo lectura, una orden vacía no es una consulta de la lista (SE-354).
+  run hook permission-mode-gate.sh
+  [ "$status" -eq 2 ]
 }
 
 @test "control (large, no block): respuesta y encargo grandes sin promesas ni aplazamientos pasan" {

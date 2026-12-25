@@ -1,13 +1,17 @@
 #!/usr/bin/env bats
 # SE-354: en solo lectura solo pasan las consultas de la lista; todo lo demás se bloquea.
 # Los casos se ejecutan en un directorio temporal; ni el hook ni el juez ejecutan la orden.
+# Ref: docs/specs/SE-354-readonly-permission-mode.spec.md
+SCRIPT="scripts/lib/readonly_command_judge.py"
 
 setup() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   HOOK="$ROOT/.claude/hooks/permission-mode-gate.sh"
-  JUDGE="$ROOT/scripts/lib/readonly_command_judge.py"
+  JUDGE="$ROOT/$SCRIPT"
   cd "$BATS_TEST_TMPDIR"
 }
+
+teardown() { cd "$ROOT" || return 1; }
 
 veredicto() { # modo orden → exit del hook
   python3 -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.argv[1]}}))' "$2" \
@@ -95,7 +99,7 @@ juzga() { # «pasa»|«bloquea» orden...
 
 # ── Lo que se bloquea ────────────────────────────────────────────────────────
 
-@test "bloquean: órdenes fuera de la lista" {
+@test "bloquean (block): órdenes fuera de la lista" {
   juzga bloquea \
     'rm x' 'mv a b' 'cp a b' 'touch f' 'mkdir d' 'chmod +x a' 'ln -s a b' 'tee f' 'dd if=a of=b' \
     'truncate -s 0 a' 'awk "{print}" a' 'python3 a.py' 'python3 -c "print(1)"' 'node -e 1' 'bash a.sh' \
@@ -104,7 +108,7 @@ juzga() { # «pasa»|«bloquea» orden...
     'read a' 'less a' 'open a' 'apply_patch x'
 }
 
-@test "bloquean: opciones que escriben o ejecutan en una consulta" {
+@test "bloquean (block): opciones que escriben o ejecutan en una consulta" {
   juzga bloquea \
     'find . -delete' 'find . -exec rm {} ;' 'find . -ok rm {} +' 'find . -fprint f' 'find . -fls f' \
     'sort -o f a' 'sort -ro f a' 'sort --output=f a' 'sort --compress-prog=x a' 'uniq a b' \
@@ -134,7 +138,7 @@ juzga() { # «pasa»|«bloquea» orden...
     'gh extension install x' 'gh repo clone a/b'
 }
 
-@test "bloquean: redirecciones a fichero" {
+@test "bloquean (block): redirecciones a fichero" {
   juzga bloquea \
     'git log > f' 'cat a >> f' 'git diff &> f' 'ls >| f' 'git status 2> f' 'git log >& f' \
     'cat a <> f' 'ls > "$HOME/f"' 'ls >/dev/null >f' 'cat < /dev/tcp/h/80' 'ls {v}>/dev/null' \
@@ -175,7 +179,7 @@ juzga() { # «pasa»|«bloquea» orden...
     'git status "sin cerrar' 'eval "$X"' 'echo u | bash' $'echo $\'a\\\'b\'; rm x; echo \''
 }
 
-@test "bloquean: entrada vacía, rota o que bash leería de otra forma" {
+@test "bloquean (empty, invalid): entrada vacía, rota o que bash leería de otra forma" {
   juzga bloquea '' '   ' '# solo comentario' 'ls "a' "ls 'a" 'ls \' $'cat <<EOF\nsin fin' \
     $'cat <<EOF\nEO\\\nF\nrm x\nEOF' $'cat <<EOF\n$(rm x)\nEOF' $'ls a\x01' $'l\\\ns'
 }
@@ -196,7 +200,7 @@ juzga() { # «pasa»|«bloquea» orden...
   [[ "$output" == *"SE-354"*"no se puede analizar"* ]]
 }
 
-@test "tiempo: una orden muy larga no dispara el coste del análisis" {
+@test "tiempo (large): una orden muy larga no dispara el coste del análisis" {
   # Margen amplio: en coste lineal tarda segundos; en cuadrático, minutos.
   local forma
   for forma in '"ls " + "a" * 3145728' '"ls " + "a " * 1048576' '"ls; " * 100000' '"cat " + chr(34) + "x" * 3145728 + chr(34)'; do
@@ -204,6 +208,45 @@ juzga() { # «pasa»|«bloquea» orden...
     echo "$forma → $status"
     [ "$status" -eq 0 ]
   done
+}
+
+@test "el hook declara set -uo pipefail y el juez no ejecuta nada" {
+  grep -q '^set -uo pipefail' "$HOOK"
+  run grep -nE 'subprocess|os\.system|os\.popen|eval\(|exec\(' "$JUDGE"
+  [ "$status" -eq 1 ]
+}
+
+@test "unidad: troceado, redirecciones y reglas de git y gh por separado" {
+  run python3 -I - "$JUDGE" <<'PY'
+import runpy, sys
+j = runpy.run_path(sys.argv[1])
+texts = lambda line: [t[1] for t in j["tokens_of"](line)]
+assert texts("ls a'b'\"c\" | wc") == ["ls", "abc", "|", "wc"]
+assert texts("ls 2>/dev/null") == ["ls", ">", "/dev/null"]
+assert j["variable"]("$HOME/x", 0, False) == ("/HOME", 5)
+assert j["skip_bodies"]("a\nEOF\nls", 0, [{"delim": "EOF", "strip": False, "quoted": True}]) == 6
+words = lambda line: [("word", x, "*" in x, False) for x in line.split()]
+
+def code(call, *args):
+    try:
+        call(*args)
+    except j["Denied"] as e:
+        return e.code
+    return 0
+
+assert code(j["redirect"], ">", "/dev/null") == 0
+assert code(j["redirect"], ">", "f") == 3
+assert code(j["no_glob"], "find", words("*")) == 3
+assert code(j["git"], words("status -s"), "s") == 0
+assert code(j["git"], words("add a"), "s") == 3
+assert code(j["gh"], words("pr view 1"), "s") == 0
+assert code(j["gh"], words("pr merge 1"), "s") == 3
+assert code(j["judge_order"], words("sort -o f")) == 3
+assert code(j["judge"], "echo $(ls)") == 4
+assert str(j["outside"]("x y")).startswith("«x y»")
+PY
+  echo "$output"
+  [ "$status" -eq 0 ]
 }
 
 @test "full: nada cambia" {

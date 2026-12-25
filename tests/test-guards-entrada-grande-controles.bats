@@ -20,7 +20,7 @@ escritura() { jq -Rsc --arg p "$1" '{tool_name:"Write",tool_input:{file_path:$p,
 hook() { bash "$HOOKS/$1" < "$BATS_TEST_TMPDIR/in.json"; }
 
 @test "control: solo lectura deja pasar una consulta de 100 KB" {
-  { echo 'git status'; relleno; } | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' > "$BATS_TEST_TMPDIR/in.json"
+  { echo 'git status'; relleno | sed 's/^/echo /'; } | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' > "$BATS_TEST_TMPDIR/in.json"
   SAVIA_PERMISSION_MODE=read-only run hook permission-mode-gate.sh
   [ "$status" -eq 0 ]
 }
@@ -41,4 +41,40 @@ hook() { bash "$HOOKS/$1" < "$BATS_TEST_TMPDIR/in.json"; }
   relleno | escritura "$WS/scripts/nuevo.sh"
   run hook block-gitignored-references.sh
   [ "$status" -eq 0 ]
+}
+
+# ── SE-354: en solo lectura el tamaño no cambia el veredicto ──────────────────
+consulta() { jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' > "$BATS_TEST_TMPDIR/in.json"; }
+ecos() { relleno | sed 's/^/echo /'; }
+
+@test "los cuatro hooks medidos declaran set -uo pipefail" {
+  local h
+  for h in permission-mode-gate responsibility-judge validate-layer-contract block-gitignored-references; do
+    grep -q 'set -uo pipefail' "$HOOKS/$h.sh"
+  done
+}
+
+@test "large block: una orden fuera de la lista al final de 100 KB bloquea" {
+  { ecos; echo 'touch nuevo'; } | consulta
+  SAVIA_PERMISSION_MODE=read-only run hook permission-mode-gate.sh
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"touch nuevo"* ]]
+}
+
+@test "large block: una sustitución al principio de 100 KB bloquea" {
+  { echo 'echo $(date)'; ecos; } | consulta
+  SAVIA_PERMISSION_MODE=read-only run hook permission-mode-gate.sh
+  [ "$status" -eq 2 ]
+}
+
+@test "large invalid: comillas sin cerrar al final de 100 KB bloquean" {
+  { ecos; echo 'ls "a'; } | consulta
+  SAVIA_PERMISSION_MODE=read-only run hook permission-mode-gate.sh
+  [ "$status" -eq 2 ]
+}
+
+@test "empty block: en solo lectura una orden vacía bloquea" {
+  printf '' | consulta
+  SAVIA_PERMISSION_MODE=read-only run hook permission-mode-gate.sh
+  [ "$status" -eq 2 ]
 }

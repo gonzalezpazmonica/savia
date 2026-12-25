@@ -46,7 +46,6 @@ texto no las contiene, la orden no hace commit: no se emite nada.
 
 Sin dependencias externas; sin red.
 """
-import itertools
 import os
 import re
 import subprocess
@@ -108,8 +107,7 @@ class ParseError(Exception):
 # ── Lexer ────────────────────────────────────────────────────────────────────
 # Palabra = lista de segmentos: ("lit", s) | ("var", nombre) | ("sub", texto)
 # | ("tilde", usuario). Tokens: ("word", segs) | ("op", s) | ("redir", s)
-# | ("heredoc", holder) | ("procsub", texto). Un var que empieza por "?" no es un
-# nombre; "?arith:" y "?complex:" llevan detrás su texto (readonly_command_judge).
+# | ("heredoc", holder) | ("procsub",).
 
 def _skip_squote(s, i):
     j = s.find("'", i)
@@ -192,7 +190,7 @@ def _read_dollar(s, i, segs):
     if c == "(":
         j = _close_paren(s, i + 2)
         if s[i + 2:i + 3] == "(":  # $(( aritmética )): valor desconocido
-            segs.append(("var", "?arith:" + s[i + 2:j]))
+            segs.append(("var", "?arith"))
         else:
             segs.append(("sub", s[i + 2:j]))
         return j + 1
@@ -202,7 +200,7 @@ def _read_dollar(s, i, segs):
             raise ParseError("llave sin cerrar")
         inner = s[i + 2:j]
         ok = re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", inner)
-        segs.append(("var", inner if ok else "?complex:" + inner))
+        segs.append(("var", inner if ok else "?complex"))
         return j + 1
     m = re.match(r"[A-Za-z_][A-Za-z0-9_]*", s[i + 1:])
     if m:
@@ -213,11 +211,6 @@ def _read_dollar(s, i, segs):
         return i + 2
     segs.append(("lit", "$"))
     return i + 1
-
-
-# Tramos sin ningún carácter especial: se toman enteros (coste lineal).
-PLAIN_RUN = re.compile(r"""[^\\'"$`<>&|;() \t\n]+""")
-QUOTED_RUN = re.compile(r"""[^"$`\\]+""")
 
 
 def lex(s):
@@ -231,11 +224,11 @@ def lex(s):
         nonlocal segs, has_word, want_delim, quoted
         if has_word:
             merged = []  # fundir literales contiguos: `W=/x` es un solo literal
-            for is_lit, group in itertools.groupby(segs, lambda seg: seg[0] == "lit"):
-                if is_lit:
-                    merged.append(("lit", "".join(v for _, v in group)))
+            for seg in segs:
+                if seg[0] == "lit" and merged and merged[-1][0] == "lit":
+                    merged[-1] = ("lit", merged[-1][1] + seg[1])
                 else:
-                    merged.extend(group)
+                    merged.append(seg)
             if want_delim is not None:
                 holder = {"delim": "".join(v for k, v in merged if k == "lit"),
                           "strip": want_delim, "quoted": quoted, "body": None}
@@ -292,10 +285,8 @@ def lex(s):
                         segs.append(("sub", s[i + 1:j]))
                         i = j + 1
                     continue
-                m = QUOTED_RUN.match(s, i)  # None: `\` que no escapa nada
-                chunk = m.group(0) if m else d
-                buf.append(chunk)
-                i += len(chunk)
+                buf.append(d)
+                i += 1
             if buf:
                 segs.append(("lit", "".join(buf)))
             continue
@@ -356,9 +347,8 @@ def lex(s):
                     i += 1
                 continue
             if s[i + 1:i + 2] == "(":  # <( … ) / >( … )
-                j = _close_paren(s, i + 2)
-                tokens.append(("procsub", s[i + 2:j]))
-                i = j + 1
+                i = _close_paren(s, i + 2) + 1
+                tokens.append(("procsub",))
                 continue
             m = re.match(r">>|>&|>\||<&|<>|>|<", s[i:])
             tokens.append(("redir", m.group(0)))
@@ -393,10 +383,9 @@ def lex(s):
             tokens.append(("op", c))
             i += 1
             continue
-        chunk = PLAIN_RUN.match(s, i).group(0)  # `c` no es especial aquí
-        segs.append(("lit", chunk))
+        segs.append(("lit", c))
         has_word = True
-        i += len(chunk)
+        i += 1
     flush()
     if want_delim is not None or any(h["body"] is None for h in heredocs):
         raise ParseError("heredoc sin cuerpo")

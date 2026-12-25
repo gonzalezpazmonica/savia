@@ -135,11 +135,12 @@ Script `scripts/validate-agent-permissions.sh` verifica las tools del agente con
 Los niveles declarados se refuerzan en **código** (policy as code), no por
 promesa al modelo, mediante el hook `permission-mode-gate.sh` (PreToolUse):
 
-- `SAVIA_PERMISSION_MODE=read-only` → deniega estructuralmente (exit 2) las
-  tools de mutación: `Write`, `Edit`, `MultiEdit`, y comandos Bash de mutación
-  (`git push/commit/merge/reset --hard`, `rm`, `mv`, `cp`, installers).
-- Whitelist read-safe dentro de Bash: `git status/log/diff/show/fetch`,
-  `ls/cat/grep/rg/find/wc/head/tail`.
+- `SAVIA_PERMISSION_MODE=read-only` → deniega (exit 2) las tools de escritura
+  `Write`, `Edit`, `MultiEdit` y, en Bash, **todo lo que no esté en la lista de
+  consultas** (`scripts/lib/readonly_command_judge.py`): ficheros y texto
+  (`ls`, `cat`, `grep`, `rg`, `find` sin `-exec`/`-delete`…), consultas de
+  `git` y de `gh`. Opción desconocida o línea que no se puede analizar: bloqueo.
+  La lista, sus límites y cómo ampliarla (con prueba y por PR) están en SE-354.
 - `SAVIA_PERMISSION_MODE=full` (default) → sin cambios de comportamiento.
 
 Equivale a una sesión L0/L1 forzada por hook. Los agentes L2+ pueden optar a

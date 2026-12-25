@@ -90,7 +90,7 @@ todas() {
 }
 
 @test "control: solo lectura deja pasar consultas largas" {
-  { echo 'git status'; relleno 1048576; } | ro
+  { echo 'git status'; relleno 1048576 | sed 's/^/echo /'; } | ro
   run orden
   [ "$status" -eq 0 ]
   printf 'ls -la\ngit log --oneline\ncat install.sh\n' | ro
@@ -327,4 +327,37 @@ sin_confianza() {
   [ "$status" -eq 0 ]
   sin_confianza ':'
   [ "$status" -eq 0 ]
+}
+
+# ── SE-354: en solo lectura solo pasan las consultas de la lista ──────────────
+# consultas ULTIMA → 100 KB de órdenes `echo` y, al final, ULTIMA.
+consultas() { { relleno 102400 | sed 's/^/echo /'; printf '%s\n' "$1"; } | ro; }
+
+@test "el hook de solo lectura declara set -uo pipefail" {
+  grep -q '^set -uo pipefail' "$HOOKS/permission-mode-gate.sh"
+}
+
+@test "solo lectura (block): una orden fuera de la lista bloquea tras 100 KB de consultas" {
+  consultas 'touch nuevo'
+  run orden
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"touch nuevo"* ]]
+}
+
+@test "solo lectura (empty, block): una orden vacía no es una consulta" {
+  printf '' | ro
+  run orden
+  [ "$status" -eq 2 ]
+}
+
+@test "solo lectura (invalid, block): comillas sin cerrar tras 100 KB" {
+  consultas 'ls "a'
+  run orden
+  [ "$status" -eq 2 ]
+}
+
+@test "solo lectura (block): redirección a fichero tras 100 KB" {
+  consultas 'ls > lista'
+  run orden
+  [ "$status" -eq 2 ]
 }
