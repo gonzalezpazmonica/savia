@@ -17,13 +17,22 @@ check_ok()   { echo -e "  ${GREEN}OK${NC} $1"; }
 check_warn() { echo -e "  ${YELLOW}WARN${NC} $1"; WARNINGS=$((WARNINGS+1)); }
 check_fail() { echo -e "  ${RED}FAIL${NC} $1"; ERRORS=$((ERRORS+1)); }
 
-# 1. Python 3
-echo -e "${BOLD}[1/6]${NC} Python 3..."
-if command -v python3 >/dev/null 2>&1; then
-  PY_VER=$(python3 --version 2>&1)
-  check_ok "$PY_VER"
+# 1. Python >= 3.11. Lo primero y antes de instalar o crear nada: el lock de Presidio
+# no resuelve por debajo de 3.11, así que seguir dejaría Shield a medias.
+echo -e "${BOLD}[1/6]${NC} Python 3.11 o superior..."
+if command -v python3 >/dev/null 2>&1 && python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
+  check_ok "$(python3 --version 2>&1)"
 else
-  check_fail "Python 3 no encontrado. Instala Python 3.12+"
+  if command -v python3 >/dev/null 2>&1; then
+    PY_HAY=$(python3 --version 2>&1)
+  else
+    PY_HAY="ningún python3"
+  fi
+  check_fail "Savia Shield necesita Python 3.11 o superior y aquí hay: ${PY_HAY:-una versión que no se puede leer}."
+  echo -e "\n  No se ha instalado ni cambiado nada."
+  echo -e "  Qué hacer: instala Python 3.11 o superior, comprueba que 'python3 --version'"
+  echo -e "  lo muestra y vuelve a ejecutar: bash scripts/savia-shield-setup.sh"
+  exit 1
 fi
 
 # 2. jq
@@ -80,15 +89,23 @@ if python3 -c "import presidio_analyzer" 2>/dev/null; then
 else
   check_warn "Instalando Presidio..."
   # SE-465 S4: versiones y hashes fijados en un lock versionado.
-  pip install --require-hashes -r "$SCRIPT_DIR_SS/requirements/shield-presidio.lock.txt" 2>&1 | tail -3
-  check_ok "Presidio instalado"
+  # python3 -m pip: el mismo intérprete cuya versión se ha comprobado arriba.
+  if python3 -m pip install --require-hashes -r "$SCRIPT_DIR_SS/requirements/shield-presidio.lock.txt" 2>&1 | tail -3; then
+    check_ok "Presidio instalado"
+  else
+    check_fail "No se pudo instalar Presidio. Shield NO queda instalado: corrige el error de pip y ejecuta de nuevo."
+    exit 1
+  fi
 fi
 if python3 -c "import spacy; spacy.load('es_core_news_md')" 2>/dev/null; then
   check_ok "spaCy modelo espanol instalado"
 else
   check_warn "Descargando spaCy modelo espanol..."
-  python3 -m spacy download es_core_news_md 2>&1 | tail -3
-  check_ok "spaCy modelo espanol descargado"
+  if python3 -m spacy download es_core_news_md 2>&1 | tail -3; then
+    check_ok "spaCy modelo espanol descargado"
+  else
+    check_fail "No se pudo descargar es_core_news_md"
+  fi
 fi
 # Sin el modelo inglés el daemon no completa el análisis y bloquea las escrituras públicas.
 if python3 -c "import spacy; spacy.load('en_core_web_md')" 2>/dev/null; then
@@ -157,4 +174,5 @@ if [ $ERRORS -eq 0 ]; then
 else
   echo -e "${RED}${BOLD}Savia Shield: $ERRORS errores encontrados${NC}"
   echo -e "  Corrige los errores y ejecuta de nuevo."
+  exit 1
 fi
