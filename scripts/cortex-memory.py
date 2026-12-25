@@ -268,7 +268,7 @@ def frase(texto):
 
 
 # Solo estas dos frases se bloquean, así que solo ellas se quedan en la caja del terminal.
-PEGADA = re.compile(r"(?i)\s*[¿¡]*\s*(?:(?P<lista>qu(?:é|e\u0301?)\s+recuerdas)|apaga\s+la\s+memoria)")
+PEGADA = re.compile(r"(?i)[\s¿¡]*(?:(?P<lista>qu(?:é|e\u0301?)\s+recuerdas)|apaga\s+la\s+memoria)")
 RECUERDA = re.compile(r"(?is)\s*recuerda\s+que(?=[\s:,])[\s:,]*(.*)")
 SEPARADOR = re.compile(r"[\s?!.]*")
 
