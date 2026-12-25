@@ -1,3 +1,0 @@
-### Fixed
-
-- El detector de listas blancas de `.gitignore` interpreta los escapes de Git en las excepciones: `\ ` (también al final de la línea), `\#`, `\!`, `\*` y `]` escapado dentro de una clase. Antes calculaba la ruta con la barra invertida o quitaba el espacio final escapado y dejaba pasar un cambio que publicaba un proyecto cuyo nombre lleva un espacio. También compara la salida de `git check-ignore` línea a línea, para que las rutas con espacio no se partan. Tests en `tests/test-gitignore-whitelist-delta-escapes.bats`; el cambio del hook se entrega como parche porque `.claude/hooks/` lo aplica la orquestadora.
