@@ -370,16 +370,28 @@ migration_check_cmd() {  # migration_check_cmd [--repo owner/name] — antes der
     repo=$($gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null) \
       || { echo "FAIL: no se pudo resolver el repo" >&2; return 2; }
   fi
-  raw=$($gh api "repos/$repo/branches/main/protection/required_status_checks" 2>/dev/null) \
+  raw=$($gh api "repos/$repo/branches/main" 2>/dev/null) \
     || { echo "FAIL: la API no devolvió los checks requeridos de main" >&2; return 2; }
   SAVIA_RAW="$raw" python3 - "$ctx" <<'PY'
 import json, os, sys
 ctx = sys.argv[1]
+# branches/main se lee sin permisos de administración. Fail-closed: lo que no sea una lista no vacía de una
+# rama protegida y con checks exigidos es un error, nunca «no hay ninguno obligatorio».
 try:
     d = json.loads(os.environ["SAVIA_RAW"])
-    names = set(d.get("contexts") or []) | {c.get("context") for c in (d.get("checks") or []) if isinstance(c, dict)}
+    prot = d["protection"]
+    req = prot["required_status_checks"]
+    if d["protected"] is not True or prot["enabled"] is not True or req["enforcement_level"] not in ("non_admins", "everyone"):
+        raise ValueError("main sin protección o sin checks exigidos")
+    contexts, checks = req["contexts"], req.get("checks", [])
+    if not isinstance(contexts, list) or not isinstance(checks, list):
+        raise ValueError("listas ilegibles")
+    names = contexts + [c["context"] for c in checks]
+    if not names or not all(isinstance(n, str) and n and n.isprintable() for n in names):
+        raise ValueError("sin checks o con nombres ilegibles")
+    names = set(names)
 except Exception:
-    print("FAIL: respuesta de la API no válida", file=sys.stderr); sys.exit(2)
+    print("FAIL: respuesta de la API no válida o main sin checks obligatorios exigidos", file=sys.stderr); sys.exit(2)
 RETIRED = ("Verify Audit Signature", "PII & Confidentiality Scan (PR)")
 rc = 0
 if ctx in names:

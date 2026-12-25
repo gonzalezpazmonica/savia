@@ -412,35 +412,118 @@ fake_base_scanner() {  # fake_base_scanner <cuerpo> : la base trae un escáner f
   [[ "$output" == *"uso: confidentiality-sign.sh verify-main"* ]]
 }
 
-fake_gh() {  # fake_gh <fichero de respuesta | FAIL> : gh simulado para api y repo view
+fake_gh() {  # fake_gh <fichero de respuesta | FAIL> : gh simulado sin administración: solo responde branches/main
   mkdir -p "$T/bin"
   cat > "$T/bin/gh" <<EOF
 #!/usr/bin/env bash
 [[ "\$1" == repo ]] && { echo o/r; exit 0; }
+echo "\$*" >> "$T/gh-calls"
 [[ "$1" == FAIL ]] && exit 1
+[[ "\$*" != *branches/* || "\$*" == "api repos/o/r/branches/main" ]] || { echo '{"message":"Not Found","status":"404"}'; exit 1; }
 cat "$1"
 EOF
   chmod +x "$T/bin/gh"; export SAVIA_GH="$T/bin/gh" SAVIA_GH_REPO=o/r
 }
 
+# prot <contexts JSON> [checks JSON] [enforcement_level]: respuesta pública de branches/main en $T/prot.json
+prot() {
+  printf '{"name":"main","protected":true,"protection":{"enabled":true,"required_status_checks":{"enforcement_level":"%s","contexts":%s,"checks":%s}}}\n' \
+    "${3:-everyone}" "$1" "${2:-[]}" > "$T/prot.json"
+}
+
+migration() { run bash "$REPO/scripts/derived.sh" migration-check; }
+
+leyo_publica() { [ "$(tail -n 1 "$T/gh-calls")" = "api repos/o/r/branches/main" ]; }
+
+# cerrada <respuesta literal>: la orden sale 2 sin dar PASS ni juzgar los contextos
+cerrada() {
+  printf '%s' "$1" > "$T/prot.json"; fake_gh "$T/prot.json"
+  migration
+  leyo_publica || { echo "no leyó branches/main: $(tail -n 1 "$T/gh-calls")"; return 1; }
+  [ "$status" -eq 2 ] || { echo "respuesta $1 → status $status: $output"; return 1; }
+  [[ "$output" == *"FAIL:"* && "$output" != *"PASS: «"* && "$output" != *"no está entre"* ]] \
+    || { echo "respuesta $1 juzgada como válida: $output"; return 1; }
+}
+
 @test "AC-4 migración: derived.sh migration-check da FAIL si el contexto no es requerido, PASS si lo es, 2 si la API cae" {
-  echo '{"strict":true,"contexts":["Validate workspace","PR Guardian"]}' > "$T/prot.json"; fake_gh "$T/prot.json"
-  run bash "$REPO/scripts/derived.sh" migration-check
+  prot '["Validate workspace","PR Guardian"]'; fake_gh "$T/prot.json"
+  migration
   [ "$status" -eq 1 ]
   [[ "$output" == *"no está entre los contextos requeridos"* ]]
-  echo '{"strict":true,"contexts":["Validate workspace","Confidentiality scan (PR)"]}' > "$T/prot.json"
-  run bash "$REPO/scripts/derived.sh" migration-check
+  prot '["Validate workspace","Confidentiality scan (PR)"]'
+  migration
   [ "$status" -eq 0 ]
   # rev-1472 P2: un check retirado que sigue requerido bloquearía todas las PR → FAIL y lo nombra.
   for old in "Verify Audit Signature" "PII & Confidentiality Scan (PR)"; do
-    printf '{"strict":true,"checks":[{"context":"Confidentiality scan (PR)"},{"context":"%s"}]}\n' "$old" > "$T/prot.json"
-    run bash "$REPO/scripts/derived.sh" migration-check
+    prot '[]' "$(printf '[{"context":"Confidentiality scan (PR)"},{"context":"%s"}]' "$old")"
+    migration
     [ "$status" -eq 1 ]
     [[ "$output" == *"«$old» sigue entre los contextos requeridos"* ]]
   done
   fake_gh FAIL
-  run bash "$REPO/scripts/derived.sh" migration-check
+  migration
   [ "$status" -eq 2 ]
+}
+
+@test "checks obligatorios: se leen por la vía pública branches/main, sin pedir /protection" {
+  prot '["Confidentiality scan (PR)"]' '[{"app_id":15368,"context":"Confidentiality scan (PR)"}]' non_admins
+  fake_gh "$T/prot.json"
+  migration
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS: «Confidentiality scan (PR)» es contexto requerido de main"* ]]
+  [ "$(cat "$T/gh-calls")" = "api repos/o/r/branches/main" ]
+}
+
+@test "checks obligatorios: respuesta ausente (la API falla) → error, nunca «ninguno»" {
+  fake_gh FAIL
+  migration
+  [ "$status" -eq 2 ]
+  leyo_publica
+  [[ "$output" == *"la API no devolvió los checks requeridos de main"* ]]
+  [[ "$output" != *"PASS: «"* ]]
+}
+
+@test "checks obligatorios: respuesta vacía (empty) → falla cerrado" {
+  cerrada ''
+  cerrada $'\n'
+  cerrada '{}'
+}
+
+@test "checks obligatorios: respuesta ilegible (invalid) → falla cerrado" {
+  cerrada '<html>502 Bad Gateway</html>'
+  cerrada '{"protected":true,"protection":{'
+  cerrada '[]'
+  cerrada 'null'
+  cerrada '"main"'
+}
+
+@test "checks obligatorios: rama no protegida o protección sin checks exigidos → falla cerrado" {
+  local r='"required_status_checks":{"enforcement_level":"everyone","contexts":["Confidentiality scan (PR)"],"checks":[]}'
+  cerrada "{\"protected\":false,\"protection\":{\"enabled\":true,$r}}"
+  cerrada "{\"protection\":{\"enabled\":true,$r}}"
+  cerrada "{\"protected\":\"true\",\"protection\":{\"enabled\":true,$r}}"
+  cerrada "{\"protected\":true,\"protection\":{\"enabled\":false,$r}}"
+  cerrada "{\"protected\":true,\"protection\":{$r}}"
+  cerrada '{"protected":false,"protection":{"enabled":false,"required_status_checks":{"enforcement_level":"off","contexts":[],"checks":[]}}}'
+  prot '["Confidentiality scan (PR)"]' '[]' off; cerrada "$(cat "$T/prot.json")"
+}
+
+@test "checks obligatorios: campos ausentes, lista vacía (zero contexts) o tipos inválidos → falla cerrado" {
+  cerrada '{"protected":true}'
+  cerrada '{"protected":true,"protection":null}'
+  cerrada '{"protected":true,"protection":{"enabled":true}}'
+  cerrada '{"protected":true,"protection":{"enabled":true,"required_status_checks":{"contexts":["a"]}}}'
+  cerrada '{"protected":true,"protection":{"enabled":true,"required_status_checks":{"enforcement_level":"everyone"}}}'
+  local c
+  for c in '[]' '"CI"' '[""]' '[null]' '["a\nb"]'; do
+    prot "$c"; cerrada "$(cat "$T/prot.json")"
+  done
+  prot '["a"]' '{}';             cerrada "$(cat "$T/prot.json")"
+  prot '["a"]' '[{"app_id":1}]'; cerrada "$(cat "$T/prot.json")"
+}
+
+@test "derived.sh: declara set -uo pipefail" {
+  grep -q '^set -uo pipefail' "$REPO/scripts/derived.sh"
 }
 
 # ── AC-5 y AC-14: ramas sin conflictos ──────────────────────────────────────
