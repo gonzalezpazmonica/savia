@@ -47,7 +47,7 @@ juzga() { # «pasa»|«bloquea» orden...
 # ── Consultas legítimas habituales ───────────────────────────────────────────
 
 @test "pasan: consultas de git" {
-  juzga pasa \
+  todas 0 read-only \
     'git status' 'git status --short --branch' 'git status --porcelain=v1 -uall' \
     'git log --oneline -20' 'git log -5 --stat' 'git log -n 3 --format="%h %s"' \
     'git log --since=2.days --author=ana --grep=fix -i' 'git log origin/main..HEAD --oneline' \
@@ -63,7 +63,7 @@ juzga() { # «pasa»|«bloquea» orden...
 }
 
 @test "pasan: ficheros y texto" {
-  juzga pasa \
+  todas 0 read-only \
     'ls' 'ls -la docs' 'ls *.md' 'cat a.txt' 'cat "$HOME/a" "${PWD}/b"' 'head -50 a' 'tail -n 20 a' \
     'wc -l a b' 'grep -rn "def main" src' 'grep -E "a|b" a' "grep 'fin\$' a" 'rg -n foo src' \
     'rg -i -g "*.py" -A3 foo' 'rg --files' "find . -name '*.py' -type f" 'find docs -maxdepth 2 -mtime -7' \
@@ -74,7 +74,7 @@ juzga() { # «pasa»|«bloquea» orden...
 }
 
 @test "pasan: GitHub en consulta" {
-  juzga pasa \
+  todas 0 read-only \
     'gh pr view 12' 'gh pr view 12 --json title,state -q .state' 'gh pr list --state open -L 20' \
     'gh pr diff 12 --name-only' 'gh pr checks 12' 'gh pr status' 'gh issue view 3 --comments' \
     'gh issue list --label bug' 'gh run list --limit 5 --branch main' 'gh run view 9 --log-failed' \
@@ -83,7 +83,7 @@ juzga() { # «pasa»|«bloquea» orden...
 }
 
 @test "pasan: órdenes compuestas y redirecciones inocuas" {
-  juzga pasa \
+  todas 0 read-only \
     'git status && git diff' 'git log --oneline | head -5' 'ls -la; cat a | grep x | wc -l' \
     'rg -n foo src || echo nada' 'ls 2>/dev/null; git status 2>&1' 'cat a >/dev/null' \
     'cd docs && ls' '(cd docs && git status)' 'git log --format="%h > %s" -3' 'ls # rm x' \
@@ -95,6 +95,47 @@ juzga() { # «pasa»|«bloquea» orden...
   todas 0 read-only \
     'git status' 'git log --oneline -5' 'git diff main...HEAD | wc -l' 'git show HEAD:a' 'ls -la' \
     'cat a | grep x' 'rg -n foo src' 'gh pr view 12' "find . -name '*.py'" 'cd d && git status'
+}
+
+# ── Huecos de la revisión r1 ─────────────────────────────────────────────────
+
+@test "bloquean (block): «((» es aritmética y ejecuta lo que hay entre comillas simples" {
+  todas 2 read-only \
+    "((echo '\$(touch PWN)'))" "git status; ((echo '\$(touch PWN)'))" "ls && ((echo '\$(touch PWN)'))" \
+    "((test '\$(touch PWN)'))" "ls | ((echo '\$(touch PWN)'))" "(((echo '\$(touch PWN)')))" \
+    "((ls))" $'(\\\n(ls))'
+}
+
+@test "pasan: paréntesis de agrupación separados" {
+  todas 0 read-only '( (ls) )' '(ls) && (pwd)' 'grep "((x))" a' "echo '((1))'"
+}
+
+@test "bloquean (block): un comodín o una variable sin comillas cambian cuántos argumentos hay" {
+  todas 2 read-only \
+    'uniq a*' 'uniq a?' 'uniq ./*' 'uniq $PWD/a*' 'ls; uniq -c a*' 'uniq a[12]' \
+    'uniq $PWD/a' 'uniq ${HOME}' \
+    'date -d x*' 'date -r ./a*' 'date -u -d a?' \
+    'git -C a* log' 'git -C ./d? status' 'git reflog exp* --all' 'git reflog delet? HEAD@{0}'
+}
+
+@test "pasan: comodines y variables donde no cambian lo que se hace" {
+  todas 0 read-only 'uniq "a*"' "uniq -c 'a?'" 'uniq "$PWD/a"' 'date "+%Y?"' 'git log -- src/*.py' \
+    'git -C "$PWD/d" status' 'ls $PWD/a*'
+}
+
+@test "bloquean (block): tree con -L, -I o -P agrupadas lee la letra siguiente como opción" {
+  todas 2 read-only 'tree -Lo 2 F' 'tree -L2o F' 'tree -Po x F' 'tree -Io x F' 'tree -aL 2' 'tree -P x -o F'
+}
+
+@test "pasan: tree con -L, -I y -P sueltas" {
+  todas 0 read-only 'tree -L 2' 'tree -L2 -a' "tree -I 'node_modules|x' -L 1" "tree -P '*.py'"
+}
+
+@test "bloquean (block): un número que bash no toma por descriptor es un argumento" {
+  todas 2 read-only 'uniq a1 ²>/dev/null' 'git status; uniq a1 ²>/dev/null' \
+    'uniq a1 99999999999999999999999>/dev/null' 'uniq a1 ١>/dev/null'
+  juzga bloquea 'uniq a1 ²>/dev/null' 'uniq a1 99999999999999999999999>/dev/null' 'uniq a1 ١>/dev/null'
+  todas 0 read-only 'uniq a1 2>/dev/null' 'ls 10>/dev/null'
 }
 
 # ── Lo que se bloquea ────────────────────────────────────────────────────────
