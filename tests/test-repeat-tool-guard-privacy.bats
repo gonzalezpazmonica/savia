@@ -311,3 +311,21 @@ PY
   pre otra
   [ ! -e "$ST/v1.pre.lock" ]
 }
+
+@test "boundary: cada llamada convierte como mucho 200 estados inactivos y la siguiente sigue" {
+  legacy "$ST/base.json" 1
+  for i in $(seq 1 205); do cp "$ST/base.json" "$ST/n$i.json"; done
+  unlink "$ST/base.json"; idle "$ST"/n*.json
+  pre otra
+  [ "$(grep -l '"canonical"' "$ST"/n*.json | wc -l)" -eq 5 ]
+  pre otra
+  no_leak
+}
+
+@test "boundary: un estado inactivo que no se puede convertir no gasta el tope" {
+  legacy "$ST/base.json" 1
+  for i in $(seq 1 200); do echo '["canonical"]' > "$ST/a$i.json"; done
+  mv "$ST/base.json" "$ST/z.json"; idle "$ST"/*.json
+  pre otra
+  if grep -q '"canonical"' "$ST/z.json"; then return 1; fi
+}
