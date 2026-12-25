@@ -174,4 +174,5 @@ if [ $ERRORS -eq 0 ]; then
 else
   echo -e "${RED}${BOLD}Savia Shield: $ERRORS errores encontrados${NC}"
   echo -e "  Corrige los errores y ejecuta de nuevo."
+  exit 1
 fi

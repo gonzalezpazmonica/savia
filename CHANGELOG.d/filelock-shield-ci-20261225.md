@@ -12,3 +12,4 @@
 - El instalador de Shield ya no da Presidio por instalado cuando `pip` falla, instala
   con el mismo intérprete cuya versión comprueba (`python3 -m pip`) y marca como error
   un fallo al descargar el modelo español de spaCy.
+- El instalador de Shield sale con código 1 cuando termina con errores; antes salía con 0.
