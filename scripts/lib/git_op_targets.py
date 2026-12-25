@@ -52,6 +52,7 @@ Sin dependencias externas; sin red.
 """
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -819,7 +820,6 @@ CONFIG_SAFE = re.compile(
     r"grep\.linenumber|submodule\.recurse|transfer\.fsckobjects)$", re.I)
 # Claves que sí pasan con estos valores, porque desactivan la ejecución.
 CONFIG_OFF = [
-    (re.compile(r"^(core\.pager|pager\..+)$", re.I), {"", "cat", "false"}),
     (re.compile(r"^(credential\.(.+\.)?helper|diff\.external)$", re.I), {""}),
     (re.compile(r"^core\.hookspath$", re.I), {"/dev/null"}),
     (re.compile(r"^core\.fsmonitor$", re.I), {"false", ""}),
@@ -828,6 +828,9 @@ CONFIG_OFF = [
 # Variables de entorno: nombre → valores que no ejecutan ni escriben nada.
 NOOP = {"", "true", "false", ":", "/bin/true", "/bin/false"}
 PAGERS = {"", "cat", "less", "more", "less -R", "less -FRX"}
+CONFIG_OFF.append((re.compile(r"^(core\.pager|pager\..+)$", re.I), PAGERS | {"false"}))
+ALIAS_KEY = re.compile(r"^alias\.([^=]+)=", re.I)
+TEXT_HEADS = ("git", "echo", "printf", "pwd", "true", ":")
 ENV_RULES = [(re.compile(rx), ok) for rx, ok in (
     (r"^(GIT_SSH|GIT_SSH_COMMAND|GIT_EXTERNAL_DIFF|GIT_PROXY_COMMAND|GIT_EXEC_PATH|"
      r"GIT_TEMPLATE_DIR|GIT_ALLOW_PROTOCOL|GIT_PROTOCOL_FROM_USER|LESSOPEN|LESSCLOSE)$", set()),
@@ -1040,8 +1043,16 @@ def git_call(sc, words, env, depth):
         sub = "?"
     if sub not in QUERIES and (sub in GIT_BUILTINS or sub in COMMIT_OPS):
         return  # ni consulta ni descarga: la juzgan los demás controles
+    aliases = {}
     for segs in config:
-        check_config(sc, segs)
+        m = ALIAS_KEY.match(head_text(segs, sc.ctx))
+        if m:  # un alias no ejecuta nada hasta que se usa: se juzga lo que expande
+            aliases[m.group(1).lower()] = expand(segs, sc.ctx)
+        else:
+            check_config(sc, segs)
+    if sub not in GIT_BUILTINS and sub not in COMMIT_OPS and sub.lower() in aliases:
+        alias(sc, aliases[sub.lower()], rest, env, depth)
+        return
     for name, value in env.items():
         if name in PULL_ENV and sub != "pull":
             continue
@@ -1057,15 +1068,38 @@ def git_call(sc, words, env, depth):
     git_args(sc, sub, rest)
 
 
+def alias(sc, definition, rest, env, depth):
+    """`-c alias.x=…` seguido de `x`: juzga la orden que resulta, con sus argumentos."""
+    if definition is UNKNOWN or depth >= MAX_DEPTH:
+        sc.hit("alias por línea que no se puede leer")
+        return
+    value = definition.split("=", 1)[1]
+    if value.startswith("!"):
+        args = [expand(w, sc.ctx) for w in rest]
+        tail = " ".join('"$ARG"' if a is UNKNOWN else shlex.quote(a) for a in args)
+        only_git(sc, value[1:] + " " + tail, env, depth, "el alias")
+        return
+    try:
+        words = [t[1] for t in lex(value) if t[0] == "word"]
+    except ParseError:
+        sc.hit("alias por línea que no se puede leer")
+        return
+    git_call(sc, words + rest, env, depth + 1)
+
+
 def foreach(sc, words, env, depth):
-    """`git submodule foreach <orden>`: solo pasa si la orden es git de consulta o texto."""
+    """`git submodule foreach <orden>`."""
     while words and (expand(words[0], sc.ctx) or "").startswith("-"):
         words = words[1:]
     parts = [expand(w, sc.ctx) for w in words]
     if UNKNOWN in parts:
         sc.hit("git submodule foreach ejecuta una orden que no se puede leer")
         return
-    inner = " ".join(parts)
+    only_git(sc, " ".join(parts), env, depth, "git submodule foreach")
+
+
+def only_git(sc, inner, env, depth, what):
+    """Orden de shell que git ejecutará: solo pasa si es git o texto, y sin hallazgos."""
     try:
         tokens = lex(inner)
     except ParseError:
@@ -1080,8 +1114,8 @@ def foreach(sc, words, env, depth):
         elif first:
             heads.append(expand(t[1], sc.ctx))
             first = False
-    if tokens is None or any(h not in ("git", "echo", "printf", "pwd", "true", ":") for h in heads):
-        sc.hit("git submodule foreach ejecuta una orden que no es una consulta de git")
+    if tokens is None or any(h not in TEXT_HEADS for h in heads):
+        sc.hit("%s ejecuta una orden que no es de git" % what)
         return
     scan(sc, inner, env, depth + 1)
 

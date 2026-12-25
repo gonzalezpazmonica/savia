@@ -96,5 +96,9 @@
  "diff -u a.git b.git",
  "du -c .git",
  "git log -1 | sed -u 's/a/b/'",
- "npx herramienta --config .git/x.json"
+ "npx herramienta --config .git/x.json",
+ "git -c core.pager='less -R' log",
+ "git -c user.name='Ana' -c alias.st=status st",
+ "git -c alias.lg='!git log --oneline' lg -5",
+ "git -c alias.x='!prog' status"
 ]

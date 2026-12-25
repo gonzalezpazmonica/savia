@@ -138,5 +138,9 @@
  "git grep -O'prog' \"sin cerrar",
  "git clone $(echo -u prog) /srv/r.git",
  "git grep $(echo -Oprog) patron",
- "python3 -c \"run('git -c core.sshCommand=prog fetch')\""
+ "python3 -c \"run('git -c core.sshCommand=prog fetch')\"",
+ "git -c alias.f=fetch f --upload-pack=prog",
+ "git -c alias.f='!git fetch' f --upload-pack=prog",
+ "git -c alias.g='grep -Oprog' g x",
+ "git -c alias.x=\"$V\" x"
 ]
