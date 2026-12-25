@@ -1074,3 +1074,10 @@ aviso_de() { printf %s "$output" | python3 -c 'import json,sys;print(json.load(s
   run python3 "$ADAPTER" status
   [[ "$output" == *"sin comprobar"* ]]
 }
+
+@test "guía: la preparación avisa de la carpeta de confianza y del horario sin avisos" {
+  local antes
+  antes="$(sed -n '/^\*\*Antes /,/^\*\*Tú, en la app/p' "$REPO_ROOT/docs/guides/guide-cortex-memory.md")"
+  [[ "$antes" == *"carpeta es de confianza"* ]]
+  [[ "$antes" == *"horario sin avisos"*"fuera de él"* ]]
+}
