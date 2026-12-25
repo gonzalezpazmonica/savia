@@ -138,7 +138,7 @@ mk_repo() {
 }
 
 @test "P1 repeat: el helper devuelve 2 si no puede guardar el estado" {
-  mkdir -p "$FIX/st"; mkdir "$FIX/st/err.pre.json.tmp"
+  mkdir -p "$FIX/st/err.pre.json"  # el estado no se puede reemplazar: es un directorio
   run python3 "$ROOT/scripts/repeat-tool-guard.py" --mode pre --session err --tool Read --args '{}' --state-dir "$FIX/st"
   [ "$status" -eq 2 ]
 }
