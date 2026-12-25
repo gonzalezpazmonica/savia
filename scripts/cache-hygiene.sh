@@ -9,7 +9,8 @@
 #   check    [--out FILE]   detecta qué fichero mutó desde el snapshot
 #   --validate              manifest coherente y sin fuentes mutables: paths existen;
 #                           el del repo abre con instructions de opencode.json en
-#                           orden e incluye los @imports de CLAUDE.md y las
+#                           orden e incluye los @imports de CLAUDE.md (también
+#                           los indirectos) y las
 #                           .claude/rules (excepción: external-memory/auto/MEMORY.md)
 #
 # Manifest: config/cache-prefix.txt (orden canónico del prefijo).
@@ -113,16 +114,42 @@ if not fail and paths[:len(ins)] != ins:
     fail.append("FAIL orden del manifest distinto de instructions de opencode.json")
 # Un import carga en cualquier posición de la línea; el código no. Las vallas
 # solo cuentan a inicio de línea: unas comillas sueltas no ocultan imports.
-prose = re.sub(r"^[ \t]*```.*?^[ \t]*```|`[^`\n]*`", "", claude, flags=re.S | re.M)
 # Ruta: con extensión de texto, fichero existente o fuente mutable. Una mención
 # (@usuario, @org/equipo) o un correo no lo son.
 def is_path(ref):
     return (mutable(ref) or (root / ref).is_file()
             or re.search(r"\.(md|mdc|txt|jsonl?|ya?ml|toml|csv|log|sh|py)$", ref, re.I))
-found = [r.rstrip(".,;:!?)]}>\"'*_»") for r in re.findall(r"(?<![\w.+-])@([^\s@]+)", prose)]
-imports = [r for r in found if r and is_path(r)]
-# MEMORY.md cuenta aunque vaya pegado a otra palabra.
-imports += re.findall(r"@([^\s@]*memory\.md)", prose, re.I)
+# Como Claude Code: la ruta es relativa al fichero que importa y el ancla
+# (#seccion) no forma parte de ella.
+def scan(text, base):
+    text = re.sub(r"^[ \t]*```.*?^[ \t]*```|`[^`\n]*`", "", text, flags=re.S | re.M)
+    def resolve(raw):
+        r = raw.split("#", 1)[0].rstrip(".,;:!?)]}>\"'*_»")
+        return r if not r or r.startswith(("/", "~")) else posixpath.normpath(posixpath.join(base, r))
+    found = [resolve(r) for r in re.findall(r"(?<![\w.+-])@([^\s@]+)", text)]
+    # MEMORY.md cuenta aunque vaya pegado a otra palabra.
+    return ([r for r in found if r and is_path(r)]
+            + [resolve(r) for r in re.findall(r"@([^\s@]*memory\.md)", text, re.I)])
+def ignored(rel):
+    return subprocess.run(["git", "-C", str(root), "check-ignore", "-q", rel],
+                          capture_output=True).returncode == 0
+imports = scan(claude, "")
+# Los importados importan a su vez. Lo indirecto solo cuenta si existe o es
+# mutable, y lo local (gitignored) no va en el manifest público.
+queue, seen, local = list(imports), set(), set()
+while queue:
+    ref = queue.pop(0)
+    if ref in seen or ref == DECLARED or not (root / ref).is_file():
+        continue
+    seen.add(ref)
+    for child in scan((root / ref).read_text(errors="replace"), posixpath.dirname(ref)):
+        if not mutable(child):
+            if not (root / child).is_file():
+                continue
+            if child not in imports and ignored(child):
+                local.add(child)
+        imports.append(child)
+        queue.append(child)
 # Claude Code carga además .claude/rules/**/*.md, salvo las condicionadas por
 # paths. Las gitignored son locales y no van en el manifest público.
 for f in sorted((root / ".claude" / "rules").rglob("*.md")):
@@ -130,9 +157,7 @@ for f in sorted((root / ".claude" / "rules").rglob("*.md")):
     head = re.match(r"---\n(.*?)\n---", f.read_text(errors="replace"), re.S)
     if head and re.search(r"^paths:", head.group(1), re.M):
         continue
-    if rel not in paths and subprocess.run(
-            ["git", "-C", str(root), "check-ignore", "-q", rel],
-            capture_output=True).returncode != 0:
+    if rel not in paths and not ignored(rel):
         fail.append(f"FAIL regla cargada por Claude Code ausente del manifest: {rel}")
 if DECLARED in imports:
     print(f"EXCEPCION {DECLARED}: @import de CLAUDE.md que cambia con cada "
@@ -143,7 +168,7 @@ for ref in dict.fromkeys(imports + paths):
         continue
     if mutable(ref):
         fail.append(f"FAIL fuente mutable en el prefijo: {ref}")
-    elif ref in imports and ref not in paths:
+    elif ref in imports and ref not in paths and ref not in local:
         fail.append(f"FAIL @import de CLAUDE.md ausente del manifest: {ref}")
 if fail:
     print("\n".join(fail))

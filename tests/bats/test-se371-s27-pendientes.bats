@@ -19,7 +19,7 @@ pendientes() {
     action="$(jq -r '.. | objects | select(.title? == "Revisión de graduación de lo ya entregado") | .action' \
         "$state")" || return 2
     [ -n "$action" ] || return 2
-    closed="$(grep -o 'Ya en main y fuera de la cola:.*SE-456 a (#1675)' <<<"$action")" || return 0
+    closed="$(grep -oP 'Ya en main y fuera de la cola:.*?\.(?= |$)' <<<"$action")" || return 3
     grad="$(grep -o 'Pendientes solo de graduar:[^.]*' <<<"$action" || true)"
     for id in $(grep -oE 'SE-[0-9]+' <<<"$closed" | sort -u); do
         head="$(head -n 12 "$specs/$id"-*.spec.md)" || continue
