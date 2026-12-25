@@ -161,7 +161,7 @@ const BASH_KEYS = new Set(["command", "workdir", "timeout", "description", "run_
 const LINK_DEPTH = 3
 // Tope de entradas por directorio al buscar enlaces; un directorio mayor cuenta como que tiene uno.
 const MAX_ENTRIES = 5000
-const MAX_LISTED = 100_000
+const MAX_LISTED = 20_000
 // Programas que mueven, borran o quitan permisos a lo que nombran (más `git mv/rm/clean/stash -u` y
 // `find -delete/-exec`, ver `destroys`): sobre un ancestro de una cúpula o del registro, se los llevan.
 const DESTROYERS = new Set(["mv", "rm", "rmdir", "unlink", "shred", "rename", "chmod", "chown", "chgrp", "chattr", "setfacl"])

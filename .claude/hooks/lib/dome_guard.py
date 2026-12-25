@@ -95,7 +95,7 @@ LINK_DEPTH = 3
 # listadas en total. Un fichero normal no puede entrar en una cúpula y solo cuenta para el segundo; por encima de
 # cualquiera de los dos, el directorio cuenta como que tiene un enlace.
 MAX_ENTRIES = 5000
-MAX_LISTED = 100_000
+MAX_LISTED = 20_000
 # Programas que mueven, borran o quitan permisos a lo que nombran (más `git mv/rm/clean/stash -u` y
 # `find -delete/-exec`, ver `destroys`): sobre un ancestro de una cúpula o del registro, se los llevan.
 DESTROYERS = {"mv", "rm", "rmdir", "unlink", "shred", "rename", "chmod", "chown", "chgrp", "chattr", "setfacl"}
