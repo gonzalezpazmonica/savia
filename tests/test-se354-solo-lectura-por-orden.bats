@@ -88,7 +88,7 @@ juzga() { # «pasa»|«bloquea» orden...
     'rg -n foo src || echo nada' 'ls 2>/dev/null; git status 2>&1' 'cat a >/dev/null' \
     'cd docs && ls' '(cd docs && git status)' 'git log --format="%h > %s" -3' 'ls # rm x' \
     'gh pr view 12 2>/dev/null | head' $'git status\ngit diff --stat' $'gh pr list \\\n  --state open' \
-    $'cat <<\'EOF\' | wc -l\nrm x\nEOF' 'grep x <<< "git push"' 'git log @{u}..HEAD' 'git stash show stash@{0}'
+    'grep x <<< "git push"' 'git log @{u}..HEAD' 'git stash show stash@{0}'
 }
 
 @test "pasan también por el hook completo" {
@@ -141,7 +141,7 @@ juzga() { # «pasa»|«bloquea» orden...
 @test "bloquean (block): redirecciones a fichero" {
   juzga bloquea \
     'git log > f' 'cat a >> f' 'git diff &> f' 'ls >| f' 'git status 2> f' 'git log >& f' \
-    'cat a <> f' 'ls > "$HOME/f"' 'ls >/dev/null >f' 'cat < /dev/tcp/h/80' 'ls {v}>/dev/null' \
+    'cat a <> f' $'cat <<\'EOF\'\nx\nEOF' 'ls > "$HOME/f"' 'ls >/dev/null >f' 'cat < /dev/tcp/h/80' 'ls {v}>/dev/null' \
     "grep '[[' a; git log > f" "echo '[[' ; git log > f" 'echo [[ ; git log > f' "ls '[[' > f"
 }
 
@@ -160,6 +160,14 @@ juzga() { # «pasa»|«bloquea» orden...
     'eval ls' 'source a' '. a' 'alias ls=rm' 'function g { ls; }' 'ls() { rm a; }; ls' \
     'ls () (rm a)' 'for f in a; do cat a; done' 'if ls; then rm a; fi' 'while true; do ls; done' \
     '{ ls; }' '! ls' '[[ -f a ]]' 'case a in a) ls;; esac' 'coproc ls' 'ls &'
+}
+
+@test "bloquean (block): formas que bash o git leen de otra manera" {
+  juzga bloquea \
+    "find . {'}',-delete}" "sort {'}',-o} a" 'echo {a"}",b}' 'sort $é-o f a' 'sort $HOMEé a' \
+    'uniq - f' 'uniq -- a -c' 'git config a.b --get' 'git config a.b -l' 'git config --global a.b --list' \
+    'git tag --format --list v9' 'git branch --format -l nueva' 'git branch --sort --list nueva' \
+    'git reflog --all expire' 'git reflog -n1 delete'
 }
 
 # Casos de las revisiones anteriores de esta pieza: siguen bloqueados.
@@ -223,9 +231,8 @@ j = runpy.run_path(sys.argv[1])
 texts = lambda line: [t[1] for t in j["tokens_of"](line)]
 assert texts("ls a'b'\"c\" | wc") == ["ls", "abc", "|", "wc"]
 assert texts("ls 2>/dev/null") == ["ls", ">", "/dev/null"]
-assert j["variable"]("$HOME/x", 0, False) == ("/HOME", 5)
-assert j["skip_bodies"]("a\nEOF\nls", 0, [{"delim": "EOF", "strip": False, "quoted": True}]) == 6
-words = lambda line: [("word", x, "*" in x, False) for x in line.split()]
+assert texts('cat "$HOME/x" ${PWD} "\\$HOME"') == ["cat", "/HOME/x", "/PWD", "$HOME"]
+words = lambda line: [("word", x, "*" in x) for x in line.split()]
 
 def code(call, *args):
     try:

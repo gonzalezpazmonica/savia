@@ -3,10 +3,10 @@
 consultas de esta lista. Todo lo demás se bloquea.
 
 La línea se trocea con una gramática reducida a propósito: palabras literales,
-comillas, `$HOME`/`$PWD`, `; && || | ( )`, redirecciones a /dev/null y heredocs sin
-expansiones. Lo que no cabe en ella (sustituciones, otras variables, `$'…'`, llaves
-de expansión, `&`, `((`…) no se interpreta: bloquea. Después, cada orden tiene que
-estar en la lista con opciones conocidas.
+comillas, `$HOME`/`$PWD`, `; && || | ( )` y redirecciones a /dev/null. Lo que no
+cabe en ella (sustituciones, otras variables, `$'…'`, llaves, `&`, heredocs…) no
+se interpreta: bloquea. Después, cada orden tiene que estar en la lista con
+opciones conocidas.
 
 Añadir una consulta: una entrada aquí, su caso en
 tests/test-se354-solo-lectura-por-orden.bats y PR con revisión humana.
@@ -28,166 +28,72 @@ class Unreadable(Denied):
 
 
 # ── Troceado ─────────────────────────────────────────────────────────────────
-# Palabra: ("word", texto, comodín, entre_comillas). Si `comodín`, lleva un * ? [ sin comillas.
-PLAIN = re.compile(r"""[^\x00-\x20\x7f\\'"$`<>&|;()*?\[{}]+""")
-QUOTED = re.compile(r'[^"$`\\\x00]+')
-KNOWN_VAR = re.compile(r"\$(?:\{(HOME|PWD)\}|(HOME|PWD)(?![A-Za-z0-9_]))")
-SPECIAL = re.compile(r"""[A-Za-z0-9_{(\[@*#?$!\-'"]""")  # tras `$`: expansión
-OPERATOR = re.compile(r"&&|\|\||\|&|;;|[;|()\n]")
-REDIRECT = re.compile(r"<<<|<<-|<<|<>|<&|>>|>&|>\||&>>|&>|<|>")
-NO_WRITE = "Escribe el valor literal y lanza cada consulta por separado."
-
-
-def variable(s, i, quoted):
-    """s[i] == '$'. Solo `$HOME`, `$PWD` y un `$` que no expande nada."""
-    m = KNOWN_VAR.match(s, i)
-    if m:
-        return "/" + (m.group(1) or m.group(2)), m.end()
-    following = s[i + 1:i + 2]
-    if following and following != "\\" and (not SPECIAL.match(following) or (quoted and following in "\"'")):
-        return "$", i + 1
-    if not following:
-        return "$", i + 1
-    raise Unreadable("sustituciones y variables («$…», salvo $HOME y $PWD). " + NO_WRITE)
+# Solo existen estas piezas. Si en una posición no encaja ninguna, se bloquea.
+VAR = r"\$(?:\{(?:HOME|PWD)\}|(?:HOME|PWD)(?![A-Za-z0-9_]|[^\x00-\x7f]))"
+DOLLAR = r"\$(?=[ \t\n%^=:.,/|)\]+~;<>&]|$)"  # un `$` que no expande nada
+TOKEN = re.compile(r"""
+      (?P<space>[ \t]+)
+    | (?P<join>(?<=[ \t])\\\n)
+    | (?P<plain>[^\x00-\x20\x7f\\'"$`<>&|;(){}@]+ | @(?:\{[A-Za-z0-9_-]*\})?)
+    | '(?P<single>[^'\x00]*)'
+    | "(?P<double>[^"\\$`\x00]*(?:(?:\\[^\n\x00]|VAR|DOLLAR|\$(?="))[^"\\$`\x00]*)*)"
+    | \\(?P<escaped>[^\n\x00])
+    | (?P<var>VAR|DOLLAR)
+    | (?P<redir><<<|<<|<>|<&|>>|>&|>\||&>>|&>|<|>)
+    | (?P<op>&&|\|\||\|&|[;|()\n])
+""".replace("VAR", VAR).replace("DOLLAR", DOLLAR), re.X)
+UNQUOTE = re.compile(r'\\([$`"\\])|\$\{?(HOME|PWD)\}?')
+SUBSTITUTION = ("sustituciones y variables (salvo $HOME y $PWD). Escribe el valor literal y lanza "
+                "cada consulta por separado.")
+BRACES = "llaves («{…}»), que agrupan o se expanden. Escribe cada orden y cada argumento."
+WHY = {
+    "$": SUBSTITUTION, "`": SUBSTITUTION, "{": BRACES, "}": BRACES,
+    '"': "comillas sin cerrar o con sustituciones. Escribe el texto literal.",
+    "'": "comillas sin cerrar. Escribe la orden completa.",
+    "&": "órdenes en segundo plano («&»). Lánzalas una detrás de otra.",
+    "\\": "una barra invertida que parte una palabra. Escríbela entera.",
+}
 
 
 def tokens_of(s):
-    tokens, parts, heredocs = [], [], []
-    word = glob = quoted = False
-    i, n = 0, len(s)
+    """[("word", texto, comodín) | ("redir", op) | ("op", op)]"""
+    tokens, parts = [], []
+    glob = quoted = False
+    i = 0
 
     def flush():
-        nonlocal word, glob, quoted
-        if word:
-            text = "".join(parts)
-            if heredocs and heredocs[-1]["delim"] is None:
-                if "/HOME" in text or "/PWD" in text:
-                    raise Unreadable("un delimitador de heredoc con variables. " + NO_WRITE)
-                heredocs[-1].update(delim=text, quoted=quoted)
-            else:
-                tokens.append(("word", text, glob, quoted))
+        nonlocal glob, quoted
+        if parts:
+            tokens.append(("word", "".join(parts), glob))
         parts.clear()
-        word = glob = quoted = False
+        glob = quoted = False
 
-    while i < n:
-        m = PLAIN.match(s, i)
-        if m:
-            if not word and m.group(0).startswith("#"):
-                end = s.find("\n", i)
-                i = n if end < 0 else end
-                continue
-            parts.append(m.group(0))
-            word, i = True, m.end()
-            continue
-        c = s[i]
-        if c in " \t":
-            flush()
-            i += 1
-        elif c == "\\":
-            following = s[i + 1:i + 2]
-            if following == "\n" and (i == 0 or s[i - 1] in " \t"):
-                i += 2  # continuación entre palabras
-            elif following in ("", "\n", "\x00"):
-                raise Unreadable("una barra invertida que parte una palabra. Escríbela entera.")
-            else:
-                parts.append(following)
-                word = quoted = True
-                i += 2
-        elif c == "'":
-            end = s.find("'", i + 1)
-            if end < 0:
-                raise Unreadable("comillas sin cerrar. Escribe la orden completa.")
-            parts.append(s[i + 1:end])
-            word = quoted = True
-            i = end + 1
-        elif c == '"':
-            word = quoted = True
-            i += 1
-            while True:
-                m = QUOTED.match(s, i)
-                if m:
-                    parts.append(m.group(0))
-                    i = m.end()
-                d = s[i:i + 1]
-                if d == '"':
-                    i += 1
-                    break
-                if d == "$":
-                    value, i = variable(s, i, True)
-                    parts.append(value)
-                elif d == "\\" and s[i + 1:i + 2] not in ("", "\n"):
-                    following = s[i + 1]
-                    parts.append(following if following in '$`"\\' else "\\" + following)
-                    i += 2
-                else:
-                    raise Unreadable("comillas sin cerrar o con sustituciones. " + NO_WRITE)
-        elif c == "$":
-            value, i = variable(s, i, False)
-            parts.append(value)
-            word = True
-        elif c in "*?[":
-            parts.append(c)
-            word = glob = True
-            i += 1
-        elif c in "{}":
-            # `{a,b}` y `{1..3}` crean palabras nuevas; `@{u}` o `stash@{0}` no.
-            end = s.find("}", i)
-            inner = s[i + 1:end] if c == "{" and end >= 0 else ""
-            if "," in inner or ".." in inner or "{" in inner:
-                raise Unreadable("llaves que se expanden («{a,b}»). Escribe cada argumento.")
-            parts.append(c)
-            word, i = True, i + 1
-        elif c == "`":
-            raise Unreadable("sustituciones con «`…`». " + NO_WRITE)
-        elif c == "&" and s[i + 1:i + 2] not in ("&", ">"):
-            raise Unreadable("órdenes en segundo plano («&»). Lánzalas una detrás de otra.")
-        elif s.startswith("((", i) or s.startswith(("<(", ">("), i):
-            raise Unreadable("«((», «<(» y «>(». Usa una tubería o dos órdenes.")
-        elif c in "<>" or s.startswith("&>", i):
-            text = "".join(parts)
-            if word and not quoted and text.startswith("{") and text.endswith("}"):
-                raise Unreadable("redirecciones con «{nombre}». Quítalo.")
-            if word and not quoted and text.isdigit():
-                parts.clear()  # descriptor: `2>`
-                word = False
-            flush()
-            op = REDIRECT.match(s, i).group(0)
-            i += len(op)
-            if op in ("<<", "<<-"):
-                heredocs.append({"delim": None, "strip": op == "<<-", "quoted": False})
-            else:
-                tokens.append(("redir", op))
-        elif OPERATOR.match(s, i):
-            flush()
-            op = OPERATOR.match(s, i).group(0)
-            tokens.append(("op", op))
-            i += len(op)
-            if op == "\n" and heredocs:
-                i = skip_bodies(s, i, heredocs)
-        else:
-            raise Unreadable("caracteres de control. Reescribe la orden como texto normal.")
-    flush()
-    if heredocs:
-        raise Unreadable("un heredoc sin cuerpo o sin cerrar. Usa un fichero que ya exista.")
-    return tokens
-
-
-def skip_bodies(s, i, heredocs):
-    """Los cuerpos son datos. Sin comillas en el delimitador, bash los expande."""
-    n = len(s)
-    for doc in heredocs:
-        while True:
-            if i >= n or doc["delim"] is None:
-                raise Unreadable("un heredoc sin cerrar. Cierra el delimitador.")
+    while i < len(s):
+        if s[i] == "#" and not parts:  # comentario hasta el fin de línea
             end = s.find("\n", i)
-            end = n if end < 0 else end
-            line, i = s[i:end], end + 1
-            if (line.lstrip("\t") if doc["strip"] else line) == doc["delim"]:
-                break
-            if not doc["quoted"] and any(c in line for c in "$`\\"):
-                raise Unreadable("un heredoc que expande su texto. Pon el delimitador entre comillas.")
-    heredocs.clear()
-    return i
+            i = len(s) if end < 0 else end
+            continue
+        m = TOKEN.match(s, i)
+        if not m or (m.lastgroup == "join" and parts):
+            raise Unreadable(WHY.get(s[i], "caracteres de control. Reescribe la orden como texto normal."))
+        kind, i = m.lastgroup, m.end()
+        value = m.group(kind)
+        if kind == "plain":
+            parts.append(value)
+            glob = glob or "*" in value or "?" in value or "[" in value
+        elif kind in ("single", "double", "escaped", "var"):
+            quoted = True
+            if kind in ("double", "var"):
+                value = UNQUOTE.sub(lambda u: u.group(1) or "/" + u.group(2), value)
+            parts.append(value)
+        else:
+            if kind == "redir" and not quoted and "".join(parts).isdigit():
+                parts.clear()  # descriptor: `2>`
+            flush()
+            if kind in ("redir", "op"):
+                tokens.append((kind, value))
+    flush()
+    return tokens
 
 
 # ── Lista de consultas ───────────────────────────────────────────────────────
@@ -249,8 +155,6 @@ GIT = {
     "show-ref": Options("qd", "heads tags verify quiet head hash"),
     "check-ignore": Options("vqn", "no-index verbose quiet non-matching"),
     "shortlog": Options("sne", "all since until summary numbered email no-merges"),
-    "count-objects": Options("vH", "verbose human-readable"),
-    "name-rev": Options("", "name-only tags refs always"),
     "grep": Options("nilcwvEFPhHIoqz" + DIGITS, """cached untracked line-number count
         files-with-matches name-only ignore-case word-regexp no-color color heading break""", "eABCf"),
 }
@@ -263,8 +167,10 @@ BRANCH = Options("arvl", """list all remotes verbose show-current contains merge
     sort format color no-color""")
 TAG = Options("ln" + DIGITS, "list contains merged no-merged points-at sort format column")
 TAKES_NAME = ("--contains", "--merged", "--no-merged", "--points-at")
+CONFIG_SCOPE = {"--global", "--local", "--system", "--worktree", "--show-origin", "--show-scope", "-z"}
+CONFIG_READ = {"--get", "--get-all", "--get-regexp", "--list", "-l"}
 
-GH_FLAGS = """--repo -R --json --jq -q --template --help"""
+GH_FLAGS = "--repo -R --json --jq -q --template --help"
 GH_LIST = GH_FLAGS + " --limit -L --state -s --author -A --assignee -a --label -l --search -S"
 GH = {
     "pr view": GH_FLAGS + " --comments -c",
@@ -307,14 +213,16 @@ FIND = set("""-name -iname -path -ipath -type -maxdepth -mindepth -size -mtime -
     -mount -daystart -L -H -P""".split())
 TEST = set("-e -f -d -s -r -w -x -L -h -z -n -eq -ne -lt -le -gt -ge -a -o".split())
 VERSION_ONLY = set("python3 python node npm bash bats jq git gh rg".split())
+CHECKED = set(SIMPLE) | {"git", "gh", "find", "sed", "uniq", "date", "test", "["}
 SED_PRINT = re.compile(r"(?:(?:\d+|\$)(?:,(?:\d+|\$))?p;?)+")
+READ_SCRIPT = "Lee el guion con cat o sed -n."
 HINTS = {
     "awk": "Usa grep, cut o sed -n 'N,Mp'.",
     "xargs": "Usa grep -r o rg, que recorren varios ficheros.",
     "python": "Usa jq para JSON y grep para texto.",
     "python3": "Usa jq para JSON y grep para texto.",
-    "bash": "Lee el guion con cat o sed -n.",
-    "sh": "Lee el guion con cat o sed -n.",
+    "bash": READ_SCRIPT,
+    "sh": READ_SCRIPT,
     "curl": "Usa gh pr view, gh issue view o gh run view.",
 }
 GENERIC = "Usa ls, cat, grep, rg, find, git status/log/diff/show o gh pr view; lo que modifica no cabe en esta sesión."
@@ -326,7 +234,7 @@ def outside(segment, hint=GENERIC):
 
 def no_glob(label, args):
     """Un comodín que puede expandirse a una opción esconde lo que se ejecuta."""
-    for _, text, glob, _ in args:
+    for _, text, glob in args:
         if glob and text[0] in "-*?[":
             raise Denied("el comodín «%s» de «%s» puede convertirse en una opción. Ponlo entre comillas "
                          "o antepón la carpeta (./*)." % (text[:60], label))
@@ -339,21 +247,18 @@ def git(args, segment):
         k += 2 if words[k] == "-C" else 1
     if not words[k:]:
         raise outside(segment)
-    sub, rest = words[k], args[k + 1:]
-    tail = words[k + 1:]
+    sub, rest, tail = words[k], args[k + 1:], words[k + 1:]
     label = "git " + sub
     if sub in ("--version", "version") and not tail:
         return
     if sub in GIT:
-        GIT[sub].check(label, rest)
-        return
+        return GIT[sub].check(label, rest)
     if sub in GIT_FORMS and tail and tail[0] in GIT_FORMS[sub]:
-        GIT_FORMS[sub][tail[0]].check(label, rest[1:])
-        return
-    if sub == "reflog" and tail[:1] not in (["expire"], ["delete"], ["drop"], ["write"]):
-        HISTORY.check(label, rest)
-        return
-    if sub in ("branch", "tag"):
+        return GIT_FORMS[sub][tail[0]].check(label, rest[1:])
+    if sub == "reflog" and not {"expire", "delete", "drop", "write"} & set(tail):
+        return HISTORY.check(label, rest)
+    # Sin «=», --sort y --format se tragan el argumento siguiente, aunque sea --list.
+    if sub in ("branch", "tag") and not {"--sort", "--format"} & set(tail):
         (BRANCH if sub == "branch" else TAG).check(label, rest)
         listing = any(a in ("--list", "-l") or (sub == "tag" and re.fullmatch(r"-n\d*", a)) for a in tail)
         if listing or all(a.startswith("-") or (j and tail[j - 1] in TAKES_NAME) for j, a in enumerate(tail)):
@@ -362,9 +267,9 @@ def git(args, segment):
             len(tail) == 2 and tail[0] in ("get-url", "show") and re.fullmatch(r"[\w.][\w.-]*", tail[1]))):
         return
     if sub == "config":
-        scope = {"--global", "--local", "--system", "--worktree", "--show-origin", "--show-scope", "-z"}
-        mode = [a for a in tail if a.startswith("-") and a not in scope]
-        if mode and set(mode) <= {"--get", "--get-all", "--get-regexp", "--list", "-l"}:
+        # git config deja de leer opciones en el primer nombre: el modo va delante.
+        mode = [a for a in tail if a not in CONFIG_SCOPE]
+        if mode and mode[0] in CONFIG_READ and all(a in CONFIG_READ or not a.startswith("-") for a in mode):
             return
     raise outside(segment, "De git solo pasan sus formas de consulta (status, log, diff, show, blame, "
                            "branch, config --get…). Usa una de ellas.")
@@ -386,13 +291,13 @@ def gh(args, segment):
 
 
 def judge_order(words):
-    """Una orden simple: [("word", texto, comodín, comillas), …]."""
+    """Una orden simple: [("word", texto, comodín), …]."""
     name, args = words[0][1], words[1:]
     texts = [w[1] for w in args]
     segment = " ".join(w[1] for w in words)
-    if texts == ["--version"] and name in VERSION_ONLY or name in ANY_OPTION:
+    if (texts == ["--version"] and name in VERSION_ONLY) or name in ANY_OPTION:
         return
-    if name not in ("git", "gh", "find", "sed", "uniq", "date", "test", "[") and name not in SIMPLE:
+    if name not in CHECKED:
         raise outside(segment, HINTS.get(name, GENERIC))
     no_glob(name, args)
     if name in SIMPLE:
@@ -417,9 +322,9 @@ def judge_order(words):
             raise outside(segment, "De sed solo pasa imprimir líneas. Usa sed -n 'N,Mp' fichero.")
     elif name == "uniq":
         Options("cdui").check(name, args)
-        if len([a for a in texts if not a.startswith("-")]) > 1:
+        if "--" in texts or len([a for a in texts if a == "-" or not a.startswith("-")]) > 1:
             raise outside(segment, "El segundo fichero de uniq es de salida. Usa uniq con uno solo.")
-    elif name == "date":
+    else:  # date
         Options("uRI", "date utc iso-8601 rfc-3339 rfc-email reference", "dIr").check(name, args)
         for j, a in enumerate(texts):
             if not a.startswith(("-", "+")) and not (j and texts[j - 1] in ("-d", "--date", "-r", "--reference")):
@@ -427,40 +332,38 @@ def judge_order(words):
 
 
 def redirect(op, target):
-    if op in (">", ">>", ">|", "&>", "&>>", "<>"):
-        ok = op != "<>" and target == "/dev/null"
-    elif op == ">&":
-        ok = target == "/dev/null" or re.fullmatch(r"\d+-?|-", target)
-    elif op == "<&":
-        ok = re.fullmatch(r"\d+-?|-", target)
-    else:  # `<` y `<<<`: entrada. /dev/tcp y /dev/udp abren conexiones.
-        ok = op == "<<<" or not target.startswith(("/dev/tcp", "/dev/udp"))
+    """Solo se escribe en /dev/null o en un descriptor. /dev/tcp y /dev/udp abren conexiones."""
+    descriptor = re.fullmatch(r"\d+-?|-", target)
+    if op == "<<<":
+        return
+    if op == "<":
+        ok = not target.startswith(("/dev/tcp", "/dev/udp"))
+    elif op in (">&", "<&"):
+        ok = descriptor or (op == ">&" and target == "/dev/null")
+    else:
+        ok = op not in ("<<", "<>") and target == "/dev/null"
     if not ok:
-        raise Denied("la redirección «%s %s» no es de consulta. Quítala y lee la salida; solo se puede "
-                     "escribir en /dev/null. Usa la orden sin ella." % (op, target[:60]))
+        raise Denied("la redirección «%s %s» no es de consulta. Usa la orden sin ella y lee la salida; "
+                     "solo se puede escribir en /dev/null." % (op, target[:60]))
 
 
 def judge(command):
-    if "\x00" in command:
-        raise Unreadable("un byte nulo. Reescribe la orden como texto normal.")
     words, pending, orders = [], None, 0
     for token in tokens_of(command) + [("op", ";")]:
         if pending:
             if token[0] != "word":
-                raise Unreadable("una redirección sin destino. Escribe la orden completa.")
+                raise Unreadable("una redirección sin destino, «<(» o «>(». Usa una tubería.")
             redirect(pending, token[1])
             pending = None
         elif token[0] == "redir":
             pending = token[1]
         elif token[0] == "word":
             words.append(token)
-        else:
-            if words and token[1] == "(":
+        elif words:
+            if token[1] == "(":
                 raise Unreadable("definiciones de función. Lanza las órdenes directamente.")
-            if words:
-                judge_order(words)
-                orders += 1
-                words = []
+            judge_order(words)
+            words, orders = [], orders + 1
     if not orders:
         raise Unreadable("una orden vacía. Escribe la consulta.")
 

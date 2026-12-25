@@ -182,8 +182,8 @@ Sustituye, para `Bash`, al enfoque de lista de órdenes prohibidas del §Diseño
 
 `scripts/lib/readonly_command_judge.py` bloquea por defecto. Una línea pasa solo si **cada** orden que contiene está en la lista, con opciones conocidas como de consulta.
 
-- **Gramática admitida:** palabras literales, comillas simples y dobles, `$HOME`, `$PWD`, `;`, saltos de línea, `&&`, `||`, `|`, paréntesis de agrupación, comentarios, redirecciones a `/dev/null` o entre descriptores, entrada con `<`, `<<<` y heredocs que no expanden.
-- **Bloquea siempre:** sustituciones, otras variables y asignaciones, `$'…'`, llaves de expansión, `eval`, `source`, funciones, alias, estructuras de control, `&`, envoltorios (`sudo`, `env`, `timeout`, `xargs`, `time`, `command`…), intérpretes con código o con guion, rutas en el nombre de la orden, redirección a fichero, entrada vacía o que no se puede trocear.
+- **Gramática admitida:** palabras literales, comillas simples y dobles, `$HOME`, `$PWD`, `;`, saltos de línea, `&&`, `||`, `|`, paréntesis de agrupación, comentarios, redirecciones a `/dev/null` o entre descriptores, entrada con `<` y `<<<`.
+- **Bloquea siempre:** sustituciones, otras variables y asignaciones, `$'…'`, llaves (salvo `@{…}`), heredocs, `eval`, `source`, funciones, alias, estructuras de control, `&`, envoltorios (`sudo`, `env`, `timeout`, `xargs`, `time`, `command`…), intérpretes con código o con guion, rutas en el nombre de la orden, redirección a fichero, entrada vacía o que no se puede trocear.
 
 ### Qué pasa
 
@@ -193,7 +193,7 @@ Sustituye, para `Bash`, al enfoque de lista de órdenes prohibidas del §Diseño
 | Con lista de opciones | `sort rg tree file date uniq` | solo las de consulta; `uniq` con un fichero; `date` sin argumento suelto |
 | Listado | `find`, `test`, `[` | solo predicados u operadores de la lista |
 | Imprimir líneas | `sed -n 'N,Mp' fichero` | ninguna otra forma |
-| git | `status log diff show rev-parse rev-list ls-files ls-tree blame describe merge-base cat-file for-each-ref show-ref check-ignore shortlog count-objects name-rev grep reflog version`; `stash list/show`, `worktree list`; `branch` y `tag` en listado; `remote`, `remote -v/get-url/show`; `config --get*/--list` | solo las de consulta; delante solo `-C`, `--no-pager`, `-P`, `--no-optional-locks` |
+| git | `status log diff show rev-parse rev-list ls-files ls-tree blame describe merge-base cat-file for-each-ref show-ref check-ignore shortlog grep reflog version`; `stash list/show`, `worktree list`; `branch` y `tag` en listado; `remote`, `remote -v/get-url/show`; `config --get*/--list` | solo las de consulta; delante solo `-C`, `--no-pager`, `-P`, `--no-optional-locks` |
 | gh | `pr view/list/diff/checks/status`, `issue view/list/status`, `run list/view`, `release list/view`, `workflow list/view`, `repo view/list`, `label list`, `search prs/issues/repos/code/commits`, `auth status` | solo las de consulta; nunca `--web` ni `--show-token` |
 | Versión | `python3 python node npm bash bats jq git gh rg` con `--version` | |
 
