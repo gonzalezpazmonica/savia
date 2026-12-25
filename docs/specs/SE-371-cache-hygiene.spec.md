@@ -52,21 +52,9 @@ Cambiar de modelo a mitad de una conversación principal deja el KV cache inalca
 
 ### 5.1 `config/cache-prefix.txt` (manifest)
 
-Orden canónico del prefijo de instrucciones, un path por línea (los dos frontends):
-```
-AGENTS.md
-SKILLS.md
-CLAUDE.md
-.claude/profiles/savia.md
-.claude/profiles/active-user.md
-docs/rules/domain/radical-honesty.md
-docs/rules/domain/autonomous-safety.md
-docs/rules/domain/caveman-default.md
-docs/rules/domain/agents-catalog.md
-.claude/CONSTITUCION.md
-docs/critical-facts.md
-```
-Nota: `MEMORY.md` ya NO está en el prefijo (AC-4); se carga bajo demanda.
+Orden canónico del prefijo de instrucciones, un path por línea (los dos frontends).
+La lista vigente es `config/cache-prefix.txt`; no se copia aquí.
+Nota: `MEMORY.md` no está en el manifest (AC-4); la excepción de Claude Code consta en «Evidencia por criterio».
 
 ### 5.2 `scripts/cache-hygiene.sh`
 

@@ -177,6 +177,14 @@ assert_declared_printed() {
     [[ "$output" == *"ausente del manifest: docs/otro.md"* ]]
 }
 
+@test "validate rechaza un MEMORY.md importado pegado a otra palabra" {
+    fixture_repo
+    printf 'ver:x@notas/MEMORY.md\n' >> "$repo/CLAUDE.md"
+    validate_fixture
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"notas/MEMORY.md"* ]]
+}
+
 @test "validate no toma por rutas las menciones, los correos ni el código" {
     fixture_repo
     printf '%s\n' 'Pregunta a @usuario o a @org/equipo.' 'Correo: a@ejemplo.com' \

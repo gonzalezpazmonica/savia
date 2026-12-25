@@ -9,8 +9,8 @@
 #   check    [--out FILE]   detecta qué fichero mutó desde el snapshot
 #   --validate              manifest coherente y sin fuentes mutables: paths existen;
 #                           el del repo abre con instructions de opencode.json en
-#                           orden e incluye los @imports de CLAUDE.md (excepción
-#                           declarada: external-memory/auto/MEMORY.md)
+#                           orden e incluye los @imports de CLAUDE.md y las
+#                           .claude/rules (excepción: external-memory/auto/MEMORY.md)
 #
 # Manifest: config/cache-prefix.txt (orden canónico del prefijo).
 # CRIT-001: 100% local, sin red, determinista.
@@ -91,7 +91,7 @@ cmd_check() {
 # excepción declarada por ruta exacta, que se imprime siempre que esté importada.
 check_frontends() {
   python3 - "$REPO_ROOT" "$MANIFEST" <<'PY'
-import json, posixpath, re, sys
+import json, posixpath, re, subprocess, sys
 from pathlib import Path
 # Única excepción: el import es decisión de la operadora.
 DECLARED = ".claude/external-memory/auto/MEMORY.md"
@@ -111,15 +111,34 @@ except (OSError, ValueError, KeyError, TypeError, AssertionError) as e:
 fail = [f"FAIL instruction ausente del manifest: {i}" for i in ins if i not in paths]
 if not fail and paths[:len(ins)] != ins:
     fail.append("FAIL orden del manifest distinto de instructions de opencode.json")
-imports = re.findall(r"^@(\S+)", claude, re.M)
-# Un MEMORY.md importado en mitad de una línea también carga; el código no.
-prose = re.sub(r"```.*?```|`[^`\n]*`", "", claude, flags=re.S)
-inline = re.findall(r"@([^\s@]*memory\.md)", prose, re.I)
+# Un import carga en cualquier posición de la línea; el código no. Las vallas
+# solo cuentan a inicio de línea: unas comillas sueltas no ocultan imports.
+prose = re.sub(r"^[ \t]*```.*?^[ \t]*```|`[^`\n]*`", "", claude, flags=re.S | re.M)
+# Ruta: con extensión de texto, fichero existente o fuente mutable. Una mención
+# (@usuario, @org/equipo) o un correo no lo son.
+def is_path(ref):
+    return (mutable(ref) or (root / ref).is_file()
+            or re.search(r"\.(md|mdc|txt|jsonl?|ya?ml|toml|csv|log|sh|py)$", ref, re.I))
+found = [r.rstrip(".,;:!?)]}>\"'*_»") for r in re.findall(r"(?<![\w.+-])@([^\s@]+)", prose)]
+imports = [r for r in found if r and is_path(r)]
+# MEMORY.md cuenta aunque vaya pegado a otra palabra.
+imports += re.findall(r"@([^\s@]*memory\.md)", prose, re.I)
+# Claude Code carga además .claude/rules/**/*.md, salvo las condicionadas por
+# paths. Las gitignored son locales y no van en el manifest público.
+for f in sorted((root / ".claude" / "rules").rglob("*.md")):
+    rel = f.relative_to(root).as_posix()
+    head = re.match(r"---\n(.*?)\n---", f.read_text(errors="replace"), re.S)
+    if head and re.search(r"^paths:", head.group(1), re.M):
+        continue
+    if rel not in paths and subprocess.run(
+            ["git", "-C", str(root), "check-ignore", "-q", rel],
+            capture_output=True).returncode != 0:
+        fail.append(f"FAIL regla cargada por Claude Code ausente del manifest: {rel}")
 if DECLARED in imports:
     print(f"EXCEPCION {DECLARED}: @import de CLAUDE.md que cambia con cada "
           "guardado e invalida el prompt cache de Claude Code desde ese punto; "
           "se mantiene por decisión de la operadora")
-for ref in dict.fromkeys(imports + inline + paths):
+for ref in dict.fromkeys(imports + paths):
     if ref == DECLARED:
         continue
     if mutable(ref):
@@ -163,7 +182,7 @@ cmd_validate() {
     fail=1
   fi
   # Un manifest alternativo (CACHE_PREFIX_MANIFEST) no es el contrato del repo.
-  if [[ "$MANIFEST" == "$REPO_ROOT/config/cache-prefix.txt" ]]; then
+  if [[ "$MANIFEST" -ef "$REPO_ROOT/config/cache-prefix.txt" ]]; then
     out="$(check_frontends)" || fail=1
     [[ -n "$out" ]] && printf '%s\n' "$out"
     [[ "$out" == *"EXCEPCION "* ]] && note="; 1 excepción declarada en CLAUDE.md"
