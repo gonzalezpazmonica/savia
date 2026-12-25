@@ -383,6 +383,54 @@ copia() {
   todas 2 read-only 'git status'
 }
 
+# ── Testigo de aprobación (r3 P2-1): salir con 0 no basta ────────────────────
+
+@test "el juez escribe el testigo CONSULTA al aprobar, y solo entonces" {
+  run juez 'git status && ls -la'
+  [ "$status" -eq 0 ]
+  [ "$output" = "CONSULTA" ]
+  run juez 'rm x'
+  [ "$status" -eq 3 ]
+  [ "$output" != "CONSULTA" ]
+  run juez 'echo $(date)'
+  [ "$status" -eq 4 ]
+  [ "$output" != "CONSULTA" ]
+}
+
+@test "solo lectura (block, empty): un analizador vacío o cortado bloquea" {
+  local corte
+  copia
+  : > "$FALSO"
+  todas 2 read-only 'rm x' 'git push' 'git status'
+  # El juez real cortado justo antes de cada bloque: sale con 0 sin haber juzgado.
+  for corte in '^class Denied' '^def tokens_of' '^class Options' '^def judge_order' '^def main' \
+    '^if __name__' '^    sys.exit\(main'; do
+    awk -v re="$corte" '$0 ~ re { exit } { print }' "$JUDGE" > "$FALSO"
+    [ -s "$FALSO" ] && ! cmp -s "$FALSO" "$JUDGE"
+    echo "cortado antes de: $corte"
+    todas 2 read-only 'rm x' 'git status'
+  done
+}
+
+@test "solo lectura (block, invalid): salir con 0 sin el testigo exacto bloquea" {
+  local cuerpo
+  copia
+  for cuerpo in 'pass' 'raise SystemExit(0)' 'print()' 'print("ok")' 'print("consulta")' \
+    'print("CONSULTA x")' 'print("aviso"); print("CONSULTA")' 'print("CONSULTA"); print("aviso")' \
+    'import sys; sys.stderr.write("CONSULTA")'; do
+    printf '%s\n' "$cuerpo" > "$FALSO"
+    echo "juez: $cuerpo"
+    todas 2 read-only 'git status' 'rm x'
+  done
+}
+
+@test "solo lectura: la copia del juez entero deja pasar la consulta y bloquea la escritura" {
+  copia
+  cp "$JUDGE" "$FALSO"
+  todas 0 read-only 'git status'
+  todas 2 read-only 'rm x'
+}
+
 @test "solo lectura (block): un analizador que tarda más que el plazo bloquea" {
   copia
   printf 'import time\ntime.sleep(30)\n' > "$FALSO"
