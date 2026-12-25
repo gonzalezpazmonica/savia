@@ -7,6 +7,10 @@ validate-bash-global) para mirar la rama del repo sobre el que actúa la orden
 y no la del checkout de la sesión.
 
 Uso:    git_op_targets.py [--switch] <cwd-base>   (la orden llega por stdin)
+        git_op_targets.py --programs <cwd-base>: una línea por cada opción,
+        configuración, variable o transporte de la orden que ejecuta un
+        programa o escribe un fichero desde git de consulta, descarga o envío.
+        Sin salida: nada que frenar.
         --switch: mismo criterio para block-branch-switch-dirty; op `switch`
         por cada `git checkout|switch` que puede mover HEAD. Una restauración
         `git checkout [<opc>] [<tree-ish>] -- <rutas>` no se emite. Un destino
@@ -766,9 +770,445 @@ def alias_kind(name, target):
     return "shell"  # demasiado profunda
 
 
+# ── --programs: opciones que ejecutan un programa o escriben un fichero ───────
+# Modo aparte sobre el mismo lexer: en órdenes de consulta o descarga (y en el
+# envío) encuentra las opciones, claves de configuración, variables de entorno
+# y transportes que ejecutan un programa o escriben un fichero. Ante una orden
+# que menciona git y uno de ellos y no se puede seguir, el hallazgo se emite.
+
+SEND_RECV = {"fetch", "pull", "clone", "ls-remote", "push", "archive", "fetch-pack",
+             "send-pack", "remote", "submodule"}
+DIFFISH = {"diff", "log", "show", "diff-tree", "diff-index", "diff-files", "whatchanged",
+           "range-diff", "stash", "reflog", "format-patch", "rev-list", "shortlog", "blame"}
+QUERIES = SEND_RECV | DIFFISH | {"grep", "cat-file", "difftool", "status", "ls-files", "ls-tree",
+                                 "branch", "tag", "for-each-ref", "show-ref", "rev-parse",
+                                 "describe", "name-rev", "count-objects", "verify-commit",
+                                 "verify-tag", "help"}
+DIFF_LONG = ("--output", "--ext-diff", "--textconv")
+LONG_OPTS = {
+    "fetch": ("--upload-pack",),
+    "pull": ("--upload-pack", "--strategy"),
+    "clone": ("--upload-pack", "--config", "--template"),
+    "ls-remote": ("--upload-pack", "--exec"),
+    "push": ("--receive-pack", "--exec"),
+    "archive": ("--exec", "--output"),
+    "fetch-pack": ("--upload-pack", "--exec"),
+    "send-pack": ("--receive-pack", "--exec"),
+    "grep": ("--open-files-in-pager", "--textconv"),
+    "cat-file": ("--textconv", "--filters"),
+}
+# Opciones reales cuyo nombre es prefijo de una de las anteriores.
+EXACT_SAFE = {"--text", "--filter"}
+ANY_LONG = ("--upload-pack", "--receive-pack", "--exec", "--output", "--ext-diff",
+            "--open-files-in-pager")  # subcomando no reconocido (alias)
+BUILTIN_STRATEGIES = {"ort", "recursive", "resolve", "octopus", "ours", "subtree"}
+# Cortas con valor: la letra que consume el resto de la palabra o la siguiente.
+SHORT_VALUE = {"grep": "efmABC", "clone": "objcu", "pull": "sXjo", "push": "o", "archive": "o",
+               "log": "SGnL", "show": "SGnL", "diff": "SG", "whatchanged": "SGn"}
+SHORT_BAD = {"grep": "O", "clone": "u", "archive": "o"}
+LONG_VALUE = {"--grep", "--author", "--committer", "--push-option", "--branch", "--origin"}
+# `-c clave=valor`: solo pasan las claves que no nombran un programa ni un fichero.
+CONFIG_SAFE = re.compile(
+    r"^(user\.(name|email)|color\..+|advice\..+|i18n\..+|column\..+|status\..+|"
+    r"core\.(quotepath|autocrlf|eol|filemode|ignorecase|longpaths|symlinks|abbrev|compression|"
+    r"precomposeunicode)|diff\.(renames|noprefix|algorithm|context|mnemonicprefix|renamelimit)|"
+    r"merge\.(renamelimit|conflictstyle)|log\.(date|decorate|abbrevcommit)|format\.pretty|"
+    r"init\.defaultbranch|fetch\.(prune|parallel)|pull\.(rebase|ff)|"
+    r"push\.(default|autosetupremote)|commit\.gpgsign|tag\.gpgsign|gc\.auto|maintenance\.auto|"
+    r"safe\.directory|protocol\.version|protocol\.file\.allow|http\.(extraheader|version)|"
+    r"grep\.linenumber|submodule\.recurse|transfer\.fsckobjects)$", re.I)
+# Claves que sí pasan con estos valores, porque desactivan la ejecución.
+CONFIG_OFF = [
+    (re.compile(r"^(core\.pager|pager\..+)$", re.I), {"", "cat", "false"}),
+    (re.compile(r"^(credential\.(.+\.)?helper|diff\.external)$", re.I), {""}),
+    (re.compile(r"^core\.hookspath$", re.I), {"/dev/null"}),
+    (re.compile(r"^core\.fsmonitor$", re.I), {"false", ""}),
+    (re.compile(r"^protocol\.(ext\.)?allow$", re.I), {"never"}),
+]
+# Variables de entorno: nombre → valores que no ejecutan ni escriben nada.
+NOOP = {"", "true", "false", ":", "/bin/true", "/bin/false"}
+PAGERS = {"", "cat", "less", "more", "less -R", "less -FRX"}
+ENV_RULES = [(re.compile(rx), ok) for rx, ok in (
+    (r"^(GIT_SSH|GIT_SSH_COMMAND|GIT_EXTERNAL_DIFF|GIT_PROXY_COMMAND|GIT_EXEC_PATH|"
+     r"GIT_TEMPLATE_DIR|GIT_ALLOW_PROTOCOL|GIT_PROTOCOL_FROM_USER|LESSOPEN|LESSCLOSE)$", set()),
+    (r"^GIT_CONFIG_(PARAMETERS|COUNT|KEY_\d+|VALUE_\d+)$", set()),
+    (r"^GIT_CONFIG_(GLOBAL|SYSTEM)$", {"/dev/null"}),
+    (r"^(GIT_PAGER|PAGER)$", PAGERS),
+    (r"^(GIT_ASKPASS|SSH_ASKPASS|GIT_EDITOR|GIT_SEQUENCE_EDITOR)$", NOOP),
+    (r"^GIT_TRACE\w*$", {"", "0", "1", "2", "true", "false"}),
+)]
+PULL_ENV = {"EDITOR", "VISUAL"}
+URL_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*)(::|://)")
+URL_SCHEMES = {"http", "https", "ftp", "ftps", "ssh", "git", "file", "git+ssh", "ssh+git"}
+# Texto que delata una de estas formas dentro de algo que no se puede seguir.
+RISK_TEXT = re.compile(
+    r"--(upl|rece|exec(?!-path)|ext-|textc|output(?![-\w])|open-f|op(?![\w-])|extcmd|"
+    r"config|template|filters)|(^|\s)-(O|c|u)(?=\S|\s)|ext::|GIT_[A-Z_]+=|PAGER=|"
+    r"submodule\s+foreach|difftool")
+SHELL_WORDS = {"if", "then", "else", "elif", "while", "until", "do", "!", "{", "time", "coproc"}
+RUNNERS = {"bash", "sh", "zsh", "dash", "ksh", "eval", "ssh", "su", "watch", "script", "flock",
+           "xargs", "parallel", "env", "source", "."}
+GLOBAL_WITH_VALUE = {"--git-dir", "--work-tree", "--namespace", "--attr-source", "--super-prefix"}
+
+
+class Scan:
+    def __init__(self, command, home, cwd):
+        self.ctx = Ctx(cwd, home)
+        self.found = []
+        flat = plain(command)
+        self.risky = bool(GIT_WORD.search(flat) and RISK_TEXT.search(flat))
+        self.redefines = bool(re.search(r"\(\s*\)\s*\{|(^|[;&|\n])\s*(function|alias)\s", command))
+
+    def hit(self, why):
+        if why not in self.found:
+            self.found.append(why)
+
+    def unsure(self, text):
+        flat = plain(text)
+        if GIT_WORD.search(flat) and RISK_TEXT.search(flat):
+            self.hit("orden que no se puede seguir con certeza y menciona una opción de git "
+                     "que ejecuta o escribe")
+
+
+def env_bad(name, value):
+    for rx, ok in ENV_RULES:
+        if rx.match(name):
+            return value is UNKNOWN or value not in ok
+    return name in PULL_ENV and (value is UNKNOWN or value not in NOOP)
+
+
+def head_text(segs, ctx):
+    """Parte literal inicial de una palabra cuyo valor completo no se conoce."""
+    out = []
+    for seg in segs:
+        v = expand([seg], ctx)
+        if v is UNKNOWN:
+            break
+        out.append(v)
+    return "".join(out)
+
+
+def check_config(sc, segs):
+    value = expand(segs, sc.ctx)
+    text = head_text(segs, sc.ctx) if value is UNKNOWN else value
+    if "=" not in text:
+        if value is UNKNOWN:
+            sc.hit("configuración por línea con clave no literal")
+            return
+        key, val = text, "true"
+    else:
+        key, val = text.split("=", 1)
+        if value is UNKNOWN:
+            val = UNKNOWN
+    if CONFIG_SAFE.match(key):
+        return
+    if any(rx.match(key) and val in ok for rx, ok in CONFIG_OFF):
+        return
+    sc.hit("configuración por línea que puede ejecutar un programa o escribir: %s" % key)
+
+
+def check_url(sc, text):
+    m = URL_RE.match(text)
+    if m and (m.group(2) == "::" or m.group(1).lower() not in URL_SCHEMES):
+        sc.hit("transporte que ejecuta un programa: %s%s" % (m.group(1), m.group(2)))
+
+
+def long_hit(sub, name):
+    if name in EXACT_SAFE or len(name) < 3:
+        return None
+    known = sub in GIT_BUILTINS or sub in QUERIES
+    opts = LONG_OPTS.get(sub, DIFF_LONG if sub in DIFFISH else (() if known else ANY_LONG))
+    return next((o for o in opts if o.startswith(name)), None)
+
+
+def git_args(sc, sub, words):
+    """Argumentos tras el subcomando."""
+    values = SHORT_VALUE.get(sub, "")
+    pending, options = None, True
+    items = []
+    for segs in words:
+        v = expand(segs, sc.ctx)
+        if v is not UNKNOWN and any(k == "var" for k, _ in segs) and re.search(r"\s", v):
+            items.extend((p, segs, True) for p in v.split())  # variable sin comillas: se parte
+        else:
+            items.append((v, segs, v is not UNKNOWN))
+    for value, segs, literal in items:
+        a = value if literal else head_text(segs, sc.ctx)
+        if literal and a.startswith("$"):  # comillas ANSI-C o de traducción
+            a = a[1:]
+            if "\\" in a:
+                a = a.encode("ascii", "replace").decode("unicode_escape", "replace")
+        if pending:
+            kind, pending = pending, None
+            if kind == "config":
+                check_config(sc, segs)
+            elif kind == "strategy" and a not in BUILTIN_STRATEGIES:
+                sc.hit("git pull: estrategia que ejecuta un programa externo")
+            continue
+        if not literal:
+            if any(k == "sub" and RISK_TEXT.search(t) for k, t in segs):
+                sc.hit("sustitución que produce una opción que ejecuta o escribe")
+            if not (options and a.startswith("-")):
+                if sub in SEND_RECV:
+                    check_url(sc, a)
+                continue
+            if "=" not in a:
+                sc.hit("git %s: nombre de opción no literal" % sub)
+                continue
+        if options and a == "--":
+            options = False
+            continue
+        if options and a.startswith("{") and "," in a and "-" in a:
+            sc.hit("git %s: expansión de llaves con opciones" % sub)
+        if not (options and a.startswith("-") and len(a) > 1):
+            if sub in SEND_RECV:
+                check_url(sc, a)
+            continue
+        if a.startswith("--"):
+            name, eq, val = a.partition("=")
+            if re.search(r"[*?\[{$\\]", name):
+                sc.hit("git %s: nombre de opción no literal" % sub)
+                continue
+            bad = long_hit(sub, name)
+            if bad == "--strategy":
+                if not eq:
+                    pending = "strategy"
+                elif val not in BUILTIN_STRATEGIES:
+                    sc.hit("git pull: estrategia que ejecuta un programa externo")
+            elif bad == "--config":
+                if eq:
+                    check_config(sc, [("lit", val)])
+                else:
+                    pending = "config"
+            elif bad == "--template":
+                if not eq or val:
+                    sc.hit("git clone: --template copia programas al repositorio")
+            elif bad:
+                sc.hit("git %s: %s ejecuta un programa o escribe un fichero" % (sub, bad))
+            elif not eq and name in LONG_VALUE:
+                pending = "skip"
+            elif sub in SEND_RECV and eq:
+                check_url(sc, val)
+            continue
+        for i, ch in enumerate(a[1:], 1):
+            rest = a[i + 1:]
+            if ch in SHORT_BAD.get(sub, ""):
+                sc.hit("git %s: -%s ejecuta un programa o escribe un fichero" % (sub, ch))
+                break
+            if ch in "$\\*?[{":
+                sc.hit("git %s: nombre de opción no literal" % sub)
+                break
+            if ch in values:
+                kind = {("clone", "c"): "config", ("pull", "s"): "strategy"}.get((sub, ch), "skip")
+                if not rest:
+                    pending = kind
+                elif kind == "config":
+                    check_config(sc, [("lit", rest)])
+                elif kind == "strategy" and rest not in BUILTIN_STRATEGIES:
+                    sc.hit("git pull: estrategia que ejecuta un programa externo")
+                break
+
+
+def git_call(sc, words, env, depth):
+    """`words`: las que siguen a `git`."""
+    k, config = 0, []
+    while k < len(words):
+        a = expand(words[k], sc.ctx)
+        text = head_text(words[k], sc.ctx) if a is UNKNOWN else a
+        if not text.startswith("-"):
+            break
+        if text in ("-c", "--config-env"):
+            config.append(words[k + 1] if k + 1 < len(words) else [("lit", "")])
+            k += 2
+            continue
+        if text.startswith("--config-env="):
+            config.append([("lit", text.split("=", 1)[1])])
+        elif text.startswith("--exec-path="):
+            config.append([("lit", "exec-path=otro")])
+        elif text == "-C" or text in GLOBAL_WITH_VALUE:
+            k += 2
+            continue
+        k += 1
+    if k >= len(words):
+        return
+    sub = expand(words[k], sc.ctx)
+    rest = words[k + 1:]
+    if sub is UNKNOWN:
+        sub = "?"
+    if sub not in QUERIES and (sub in GIT_BUILTINS or sub in COMMIT_OPS):
+        return  # ni consulta ni descarga: la juzgan los demás controles
+    for segs in config:
+        check_config(sc, segs)
+    for name, value in env.items():
+        if name in PULL_ENV and sub != "pull":
+            continue
+        if env_bad(name, value):
+            sc.hit("variable de entorno que puede ejecutar un programa o escribir: %s" % name)
+    if sub == "difftool":
+        sc.hit("git difftool ejecuta una herramienta externa")
+    if sub == "submodule":
+        texts = [expand(w, sc.ctx) for w in rest]
+        if "foreach" in texts:
+            foreach(sc, rest[texts.index("foreach") + 1:], env, depth)
+            return
+    git_args(sc, sub, rest)
+
+
+def foreach(sc, words, env, depth):
+    """`git submodule foreach <orden>`: solo pasa si la orden es git de consulta o texto."""
+    while words and (expand(words[0], sc.ctx) or "").startswith("-"):
+        words = words[1:]
+    parts = [expand(w, sc.ctx) for w in words]
+    if UNKNOWN in parts:
+        sc.hit("git submodule foreach ejecuta una orden que no se puede leer")
+        return
+    inner = " ".join(parts)
+    try:
+        tokens = lex(inner)
+    except ParseError:
+        tokens = None
+    heads, first = [], True
+    for t in tokens or []:
+        if t[0] == "op":
+            first = True
+        elif t[0] != "word":
+            tokens = None
+            break
+        elif first:
+            heads.append(expand(t[1], sc.ctx))
+            first = False
+    if tokens is None or any(h not in ("git", "echo", "printf", "pwd", "true", ":") for h in heads):
+        sc.hit("git submodule foreach ejecuta una orden que no es una consulta de git")
+        return
+    scan(sc, inner, env, depth + 1)
+
+
+def scan_simple(sc, toks, env, depth, piped):
+    words, stdin, redir = [], piped, None
+    for kind, *val in toks:
+        if kind == "procsub":
+            if sc.risky:
+                sc.hit("sustitución de proceso: no se puede seguir con certeza")
+        elif kind == "heredoc":
+            h = val[0]
+            if not h["quoted"] and ("$(" in h["body"] or "`" in h["body"]):
+                sc.unsure(h["body"])
+            stdin = h["body"]
+        elif kind == "redir":
+            redir = val[0]
+        elif redir is not None:
+            for k, v in val[0]:
+                if k == "sub":
+                    scan(sc, v, env, depth + 1)
+            if redir == "<<<":
+                stdin = words_text([val[0]])
+            redir = None
+        else:
+            words.append(val[0])
+    for w in words:
+        for k, v in w:
+            if k == "sub":
+                scan(sc, v, env, depth + 1)
+    text = argv_text(words) + ("\n" + stdin if stdin else "")
+    local = dict(env)
+    while words and (expand(words[0], sc.ctx) or "") in SHELL_WORDS:
+        words = words[1:]
+    assigns = []
+    while words and is_assign(words[0]):
+        assigns.append(assign(words[0], sc.ctx))
+        words = words[1:]
+    for name, value in assigns:
+        local[name] = value
+        if not words:
+            sc.ctx.vars[name] = env[name] = value
+    if not words:
+        return text
+    argv = [expand(w, sc.ctx) for w in words]
+    if argv[0] is UNKNOWN:
+        sc.unsure("git " + text)
+        return text
+    base = os.path.basename(argv[0])
+    if base in DECLARE:
+        for w in words[1:]:
+            if is_assign(w):
+                name, value = assign(w, sc.ctx)
+                sc.ctx.vars[name] = env[name] = value
+            else:
+                name = expand(w, sc.ctx)
+                if name in sc.ctx.vars:
+                    env[name] = sc.ctx.vars[name]
+    elif base == "git":
+        git_call(sc, words[1:], local, depth)
+    elif base.startswith("git-"):
+        git_call(sc, [[("lit", base[4:])]] + words[1:], local, depth)
+    elif base in INERT or (base == "gh" and len(argv) > 1 and argv[1] in GH_INERT):
+        pass
+    else:
+        # Envoltorio (`env X=y git …`, `timeout 5 git …`, `xargs git …`) u otro programa.
+        at = next((i for i, a in enumerate(argv) if i and a is not UNKNOWN
+                   and os.path.basename(a) == "git"), None)
+        if at is not None:
+            for w in words[1:at]:
+                if is_assign(w):
+                    name, value = assign(w, sc.ctx)
+                    local[name] = value
+            git_call(sc, words[at + 1:], local, depth)
+        if base in RUNNERS:
+            for a in argv[1:]:
+                if a is not UNKNOWN and re.search(r"\s", a) and GIT_WORD.search(a):
+                    scan(sc, a, local, depth + 1)
+            if base == "xargs":
+                if stdin:
+                    sc.unsure(text)
+            elif stdin and GIT_WORD.search(plain(stdin)):
+                scan(sc, stdin, local, depth + 1)
+        elif at is None:
+            sc.unsure(text)
+    if base in ("echo", "printf"):
+        return words_text(words[1:])  # lo que llega a la tubería, sin comillas
+    return text
+
+
+def scan(sc, command, env, depth=0):
+    if depth > MAX_DEPTH:
+        sc.hit("orden demasiado anidada")
+        return
+    try:
+        tokens = lex(command)
+    except ParseError:
+        if GIT_WORD.search(plain(command)):
+            sc.hit("la orden no se puede analizar")
+        return
+    cur, piped = [], None
+    for t in tokens + [("op", ";")]:
+        if t[0] != "op":
+            cur.append(t)
+            continue
+        if cur:
+            text = scan_simple(sc, cur, env, depth, piped)
+            piped = text if t[1] in ("|", "|&") else None
+        cur = []
+
+
+def programs(command, cwd, home):
+    sc = Scan(command, home, cwd)
+    try:
+        scan(sc, command, {})
+        if sc.redefines and sc.risky:
+            sc.hit("función o alias de shell: no se puede seguir con certeza")
+    except Exception:  # RecursionError incluido: fail-closed
+        sc.hit("la orden no se puede analizar")
+    return sc.found
+
+
 def main():
     global OPS, WORDS, PRIMARY
     args = sys.argv[1:]
+    if args and args[0] == "--programs":
+        base = args[1] if len(args) > 1 and args[1] else os.getcwd()
+        for why in programs(sys.stdin.read(), os.path.normpath(base), os.environ.get("HOME") or UNKNOWN):
+            sys.stdout.write(why + "\n")
+        return 0
     if args and args[0] == "--switch":
         args = args[1:]
         OPS, WORDS, PRIMARY = SWITCH_OPS, [(SWITCH_WORD, "switch")], (SWITCH_WORD, "switch")

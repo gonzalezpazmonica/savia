@@ -109,6 +109,29 @@ export async function validateBashGlobal(input: ToolInput, output: ToolOutput): 
   const args = (output?.args ?? input?.args ?? {}) as Record<string, unknown>;
   const base = typeof args.workdir === "string" && args.workdir ? args.workdir : process.cwd();
   // Como el hook bash: la orden entera (el resolvedor ya trata heredocs y cadenas como texto).
-  const unsure = unresolvedGitOp(raw, base);
+  const unsure = unresolvedGitOp(raw, base) ?? gitRunsProgram(raw, base);
   if (unsure) throw new Error(`BLOCKED [validate-bash-global]: ${unsure}`);
+}
+
+// Sin analizador: formas que pueden ejecutar un programa o escribir (gemela del hook bash).
+const PROGRAM_RX =
+  /--(upl|rece|exe|ext|textc|outp|open|op[=\s]|conf|templ|filt)|\s-[A-Za-z]*[Ocuo]|ext::|GIT_[A-Z_]+=|PAGER=|difftool|foreach/;
+
+/**
+ * Opciones, configuración, variables y transportes de git que ejecutan un
+ * programa o escriben un fichero desde órdenes de consulta, descarga o envío
+ * (`git_op_targets.py --programs`, el mismo que usa validate-bash-global.sh).
+ * Devuelve el motivo del bloqueo o null.
+ */
+export function gitRunsProgram(command: string, base: string, resolver = RESOLVER): string | null {
+  const plain = command.replace(/\\\r?\n/g, "").replace(/["'\\]/g, "");
+  if (!GIT_RX.test(plain)) return null;
+  const res = spawnSync("python3", [resolver, "--programs", base], { encoding: "utf8", timeout: 5000, input: command });
+  if (res.status !== 0 || res.error || typeof res.stdout !== "string") {
+    return PROGRAM_RX.test(plain)
+      ? "analizador de opciones de git no disponible (fail-closed); la orden puede ejecutar un programa o escribir."
+      : null;
+  }
+  const why = res.stdout.split("\n")[0];
+  return why ? `${why}. Repite la orden sin esa forma.` : null;
 }
