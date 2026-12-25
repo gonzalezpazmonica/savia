@@ -230,6 +230,9 @@ Reglas:
 - **Fail-safe**: una entrada sin `--origin` ni source confiable se clasifica `untrusted`. NUNCA `owner` por defecto.
 - **Taint de turno**: tras una tool de red (webfetch, curl, git fetch...), las siguientes entradas del turno se degradan a `untrusted` (hook `memory-origin-gate.sh`). El guardado identifica la sesión con `CLAUDE_CODE_SESSION_ID` (o `SESSION_ID`); sin identificador y con una marca vigente, degrada igualmente (fallo cerrado).
 - **Consolidación**: `memory-store.sh consolidate` excluye `untrusted`/`system` de la promoción (`--dry-run` para previsualizar). Excluir no es borrar: las entradas excluidas, y las antiguas sin campo `origin`, pasan a `output/.memory-store-quarantine.jsonl` y siguen recuperables. Una entrada recuperada nunca promueve su propio nivel de confianza.
+- **No-promoción al reguardar**: un contenido idéntico a uno registrado (en el almacén o en cuarentena) con clase inferior conserva esa clase; solo `--source user:explicit` la sube. Un texto reescrito cuenta como afirmación nueva.
+- **Red sin hook**: `tool:WebFetch`, `tool:WebSearch` y `tool:web-research` se clasifican `untrusted`.
+- **Distill**: `memory-consolidate.sh distill` solo agrupa entradas `owner`/`agent`.
 - **Filtro de búsqueda**: `memory-store.sh search "..." --min-origin owner|agent|untrusted`.
 - **Auditoría**: `memory-store.sh audit-origins` reporta la distribución de orígenes.
 

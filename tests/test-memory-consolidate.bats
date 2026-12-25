@@ -22,6 +22,8 @@ make_store() { # file
 {"hash":"h3","title":"Nota B","content":"reunion: gateway timeout discutido, se planifico rollback","ts":"2026-08-02T09:00:00Z","concepts":["gateway","rollback"],"topic_key":"incident/gateway","quality":"unverified","importance_tier":"C"}
 {"hash":"h4","title":"Nota obsoleta","content":"detalle viejo","ts":"2026-07-01T08:00:00Z","concepts":[],"topic_key":"incident/gateway","quality":"absorbed","importance_tier":"D"}
 EOF
+  # SE-352: distill solo promueve entradas con origen fiable.
+  sed -i 's/}$/,"origin":"agent"}/' "$1"
 }
 
 # ── S1: scan ────────────────────────────────────────────────────────────────
@@ -299,9 +301,9 @@ outfile() { ls "$OUTD"/*-"$1".jsonl; }
 @test "distill: grupos de 1 no generan insight; grupos de 2+ si, con conceptos ordenados y citas" {
   mkenv
   printf '%s\n' \
-   '{"hash":"a","title":"A","topic_key":"t/uno","concepts":["zeta","alfa"]}' \
-   '{"hash":"b","title":"B","topic_key":"t/uno","concepts":["alfa"]}' \
-   '{"hash":"c","title":"C","topic_key":"t/solo"}' > "$STORE_T"
+   '{"hash":"a","title":"A","topic_key":"t/uno","concepts":["zeta","alfa"],"origin":"agent"}' \
+   '{"hash":"b","title":"B","topic_key":"t/uno","concepts":["alfa"],"origin":"owner"}' \
+   '{"hash":"c","title":"C","topic_key":"t/solo","origin":"agent"}' > "$STORE_T"
   cons distill --store "$STORE_T"
   [[ "$output" == "distill: 1 candidato(s)"* ]]
   f=$(outfile distill)
@@ -314,8 +316,8 @@ outfile() { ls "$OUTD"/*-"$1".jsonl; }
 @test "distill: sin topic_key agrupa por domain y luego por uncategorized" {
   mkenv
   printf '%s\n' \
-   '{"hash":"a","domain":"infra"}' '{"hash":"b","domain":"infra"}' \
-   '{"hash":"c"}' '{"hash":"d"}' > "$STORE_T"
+   '{"hash":"a","domain":"infra","origin":"agent"}' '{"hash":"b","domain":"infra","origin":"agent"}' \
+   '{"hash":"c","origin":"agent"}' '{"hash":"d","origin":"agent"}' > "$STORE_T"
   cons distill --store "$STORE_T"
   [[ "$output" == "distill: 2 candidato(s)"* ]]
   run jq -r '.group' "$(outfile distill)"
@@ -406,8 +408,8 @@ outfile() { ls "$OUTD"/*-"$1".jsonl; }
 @test "distill: los conceptos salen ordenados alfabeticamente" {
   mkenv
   printf '%s\n' \
-   '{"hash":"a","topic_key":"t","concepts":["mu","zeta","beta","omega","alfa","kappa"]}' \
-   '{"hash":"b","topic_key":"t","concepts":["delta","gamma"]}' > "$STORE_T"
+   '{"hash":"a","topic_key":"t","concepts":["mu","zeta","beta","omega","alfa","kappa"],"origin":"agent"}' \
+   '{"hash":"b","topic_key":"t","concepts":["delta","gamma"],"origin":"agent"}' > "$STORE_T"
   cons distill --store "$STORE_T"
   [ "$(jq -c .concepts "$(outfile distill)")" = '["alfa","beta","delta","gamma","kappa","mu","omega","zeta"]' ]
 }

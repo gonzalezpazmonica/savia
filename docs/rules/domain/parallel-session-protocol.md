@@ -109,6 +109,7 @@ bash scripts/session-registry.sh gc
 - `~/.savia/active-sessions.jsonl` es local, nunca commiteado (gitignored).
 - `flock` cubre lectura y escritura de cada comando que modifica el fichero; el
   reemplazo es atómico (`session-registry-rewrite.py`).
-- `python3` es necesario para `claim`, `release`, `heartbeat` y `gc`; `jq` es opcional.
+- `python3` es necesario para `claim`, `release`, `heartbeat`, `gc` y `register` sobre una sesión activa; `jq` es opcional.
+- `register` sobre una sesión activa completa nido, tarea y worktree vacíos, nunca la rama: la rama solo se toma con `claim`.
 - El registro es cooperativo: no frena a quien no llama a `claim`.
 - El lock file es `~/.savia/active-sessions.lock`.

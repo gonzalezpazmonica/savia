@@ -276,11 +276,11 @@ J
 
 @test "MC-T19: distill groups by topic_key then domain, needs 2+ notes, lists citations" {
   cat > "$STORE" <<'J'
-{"hash":"a","title":"A","topic_key":"infra","concepts":["z","y"]}
-{"hash":"b","title":"B","domain":"infra","concepts":["y","x"]}
-{"hash":"c","title":"C","topic_key":"solo"}
-{"title":"D"}
-{"hash":"e"}
+{"hash":"a","title":"A","topic_key":"infra","concepts":["z","y"],"origin":"agent"}
+{"hash":"b","title":"B","domain":"infra","concepts":["y","x"],"origin":"owner"}
+{"hash":"c","title":"C","topic_key":"solo","origin":"agent"}
+{"title":"D","origin":"agent"}
+{"hash":"e","origin":"agent"}
 J
   run bash "$SH" distill --store "$STORE"
   [ "$status" -eq 0 ]
@@ -330,4 +330,31 @@ PY
   f="$(out_file prune)"
   [[ "$f" == "$OUTD/$(date -u +%Y%m%d)-prune.jsonl" ]]
   [ "$(wc -l < "$f")" -eq 2 ]
+}
+
+# ── seguridad de la salida ────────────────────────────────────────────────
+
+@test "MC-T23: security, sh runs with set -uo pipefail" {
+  grep -q '^set -uo pipefail' "$SH"
+}
+
+@test "MC-T24: sh rejects a symlinked output directory and writes nothing through it" {
+  echo '{"hash":"a","quality":"absorbed"}' > "$STORE"
+  mkdir -p "$TMP/fuera" "$TMP/output"
+  ln -s "$TMP/fuera" "$OUTD"
+  run bash "$SH" prune --store "$STORE"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ruta de salida es un symlink"* ]]
+  [ -z "$(ls -A "$TMP/fuera")" ]
+}
+
+@test "MC-T25: sh rejects a symlinked output file and leaves its target intact" {
+  echo '{"hash":"a","quality":"absorbed"}' > "$STORE"
+  mkdir -p "$OUTD"
+  echo 'intacto' > "$TMP/victima"
+  ln -s "$TMP/victima" "$OUTD/$(date -u +%Y%m%d)-prune.jsonl"
+  run bash "$SH" prune --store "$STORE"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no se puede escribir la salida"* ]]
+  [ "$(cat "$TMP/victima")" = "intacto" ]
 }
