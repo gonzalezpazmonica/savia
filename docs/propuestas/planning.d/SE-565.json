@@ -1,9 +1,0 @@
-{
-  "id": "SE-565",
-  "status": "PROPOSED",
-  "priority": "P2",
-  "phase": "B",
-  "title": "Delta a SE-439: la aplicación local como objeto de Space, con un primer caso acotado (SARA)",
-  "evidence": "docs/propuestas/SE-565-delta-se439-aplicacion-local-como-objeto-de-space.md",
-  "note": "Deltas a SE-439/432/434/436/435 y dependencia de SE-446; caso A/B/C pendiente de la operadora; sin runtime universal ni remoto. L4. Sin implementar."
-}

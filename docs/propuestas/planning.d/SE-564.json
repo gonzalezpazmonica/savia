@@ -1,9 +1,0 @@
-{
-  "id": "SE-564",
-  "status": "PROPOSED",
-  "priority": "P3",
-  "phase": "A",
-  "title": "Contabilidad de consumo por intento entre fuentes sin doble conteo, condicionada a SE-563 (SAT B)",
-  "evidence": "docs/propuestas/SE-564-contabilidad-de-consumo-por-intento-multifuente.md",
-  "note": "24 fixtures selladas; no conciliable si faltan identidades fiables; no sustituye SE-557 P2. Condicionada a SE-563. Sin implementar."
-}

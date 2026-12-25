@@ -28,20 +28,21 @@
     },
     {
       "id": "SE-377",
-      "status": "DEFERRED",
+      "status": "SUPERSEDED",
       "evidence": "PR #1084 (negative tests + receipts visibility); gate de bloqueo CI pendiente",
       "title": "Policy Enforcement Completeness",
       "phase": "C",
-      "deferral": "Ruta 2026-09-26 (ADR-002): fuera del WIP; retoma en la Fase C. Lo mergeado permanece; el resto espera a su fase."
+      "deferral": "Ruta 2026-09-26 (ADR-002): fuera del WIP; retoma en la Fase C. Lo mergeado permanece; el resto espera a su fase.",
+      "note": "Decisión de la operadora, pregunta interactiva 2026-11-09 (podas). El gate de bloqueo pendiente pasa a SE-453 y SE-454; lo entregado (#1084) permanece."
     },
     {
       "id": "SE-378",
-      "status": "DEFERRED",
-      "evidence": "PR #1085: planning-state canónico, CLI roadmap y vista generada mergeados; reconciliación factual continua pendiente",
+      "status": "IMPLEMENTED",
+      "evidence": "Graduación S27 (2026-11-21): evidencia en la PR #1635 (docs/evidence/graduacion-s27/SE-378.md). Con resto: Resto de tres líneas: (1) comprobar «prioridades contradictorias» en validate o retirar ese requisito de los AC; (2) marcar ROADMAP-UNIFIED-20260827.md como histórico; (3) test o regla para «no volver de IMPLEMENTED».",
       "title": "Planning State Machine",
-      "approval": "Mónica 2026-09-05: 'Apruebo todas, implementa, pr y merge'",
+      "approval": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27)",
       "phase": "A",
-      "deferral": "2026-09-29 (operadora): sustituida en el WIP por SE-407, de mayor valor para el gate A. Lo mergeado permanece; la reconciliación continua retoma en la Fase A."
+      "note": "Graduada con resto; el resto queda en la cola S27. Resto de tres líneas: (1) comprobar «prioridades contradictorias» en validate o retirar ese requisito de los AC; (2) marcar ROADMAP-UNIFIED-20260827.md como histórico; (3) test o regla para «no volver de IMPLEMENTED»."
     },
     {
       "id": "SE-379",
@@ -60,11 +61,12 @@
     },
     {
       "id": "SE-381",
-      "status": "DEFERRED",
-      "evidence": "PR #1084 (matriz report-only); gate de bloqueo diferido",
+      "status": "SUPERSEDED",
+      "evidence": "PR #1084 (matriz report-only)",
       "title": "Risk-Weighted Behavioral Eval Matrix",
       "phase": "C",
-      "deferral": "Ruta 2026-09-26 (ADR-002): fuera del WIP; retoma en la Fase C. Lo mergeado permanece; el resto espera a su fase."
+      "deferral": "Ruta 2026-09-26 (ADR-002): fuera del WIP; retoma en la Fase C. Lo mergeado permanece; el resto espera a su fase.",
+      "note": "La matriz de solo informe está en main (#1084). El gate de bloqueo que faltaba lo absorbe SE-468 (el gate de evals debe poder fallar). Sin dependientes."
     },
     {
       "id": "SE-383",
@@ -97,11 +99,11 @@
     },
     {
       "id": "SE-386",
-      "status": "DEFERRED",
+      "status": "SUPERSEDED",
       "approval": "Mónica 2026-09-05: 'aprobada'",
       "priority": "P1",
       "title": "Constitutional Runtime Contracts (LAWS + Capability Contracts + Safety Metadata)",
-      "note": "persistida 2026-09-05; renumerada de SE-265 (ocupado). Implementar F1+F2 tras aprobacion",
+      "note": "Decisión de la operadora, pregunta interactiva 2026-11-09 (podas). F5 pasa a SE-496; F1 y F2 en main (#1090); F3 y F4 se abandonan.",
       "evidence": "PR #1090: F1+F2 laws, registry, descriptors y checks mergeados; F3-F5 permanecen pendientes",
       "phase": "B",
       "deferral": "Ruta 2026-09-26 (ADR-002): fuera del WIP; retoma en la Fase B. Lo mergeado permanece; el resto espera a su fase."
@@ -140,13 +142,14 @@
     },
     {
       "id": "SE-390",
-      "status": "DEFERRED",
+      "status": "SUPERSEDED",
       "approval": "Operadora 2026-09-05: implementación autorizada",
       "priority": "P1",
       "title": "Savia Documentation & Identity Evolution",
       "evidence": "Migración documental incremental; claims fuertes continúan ligados a evidencia.",
       "phase": "E",
-      "deferral": "Ruta 2026-09-26 (ADR-002): fuera del WIP; retoma en la Fase E. Lo mergeado permanece; el resto espera a su fase."
+      "deferral": "Ruta 2026-09-26 (ADR-002): fuera del WIP; retoma en la Fase E. Lo mergeado permanece; el resto espera a su fase.",
+      "note": "Decisión de la operadora, pregunta interactiva 2026-11-09 (podas). La identidad y su documentación las gobiernan SE-483 y SE-484."
     },
     {
       "id": "SE-391",
@@ -180,22 +183,24 @@
     },
     {
       "id": "SE-394",
-      "status": "DEFERRED",
+      "status": "SUPERSEDED",
       "approval": "Operadora 2026-09-09: aprobación global de trabajo pendiente",
       "priority": "P0",
       "title": "Harness agnóstico: integración y evidencia verificable",
       "evidence": "Remediación incremental; claims de sustitución permanecen limitados por evidencia operacional.",
       "phase": "B",
-      "deferral": "Ruta 2026-09-26 (ADR-002): fuera del WIP; retoma en la Fase B. Lo mergeado permanece; el resto espera a su fase."
+      "deferral": "Ruta 2026-09-26 (ADR-002): fuera del WIP; retoma en la Fase B. Lo mergeado permanece; el resto espera a su fase.",
+      "note": "Decisión de la operadora, pregunta interactiva 2026-11-09 (podas). Sin entregables propios ni dependientes; lo que quede va a SE-393 y SE-396."
     },
     {
       "id": "SE-395",
-      "status": "APPROVED",
-      "approval": "Operadora 2026-09-09: aprobación global de trabajo pendiente",
+      "status": "IMPLEMENTED",
+      "approval": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27)",
       "priority": "P1",
       "title": "Savia Vaults Adaptive Connectivity",
-      "evidence": "PR #1122: aislamiento de grafo por dome. PR #1131: V02 de cache por principal/policy/contenido, provenance y límites mergeada con 349 tests SaviaVaults. Experimento adaptativo permanece pendiente.",
-      "phase": "E"
+      "evidence": "Graduación S27 (2026-11-21): evidencia en la PR #1635 (docs/evidence/graduacion-s27/SE-395.md). Con resto: Alcance recortado a F0-F3 (baseline, guidance, shadow, A/B, aislamiento V02). AC07-12 y AC16 se trasladan a SE-489. Slice propio que queda: AC16 (explain determinista) y enlazar el receipt al store de evidencia (AC15).",
+      "phase": "E",
+      "note": "Graduada con resto; el resto queda en la cola S27. Alcance recortado a F0-F3 (baseline, guidance, shadow, A/B, aislamiento V02). AC07-12 y AC16 se trasladan a SE-489. Slice propio que queda: AC16 (explain determinista) y enlazar el receipt al store de evidencia (AC15)."
     },
     {
       "id": "SE-396",
@@ -293,25 +298,43 @@
     },
     {
       "id": "SE-403",
-      "status": "APPROVED",
-      "approval": "Operadora 2026-09-27: 'Redacta todas las specs que necesites y adelante con todas las propuestas en sprint nocturno'",
+      "status": "IMPLEMENTED",
+      "approval": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27)",
       "priority": "P2",
       "title": "Benchmark evidence: trazas, frontera, hash de selección",
-      "evidence": "PR #1171 mergeada 2026-09-28 sin review registrada; graduación pendiente de revisión humana (completion.human_review). Spec: docs/specs/SE-403-benchmark-evidence-frontier.spec.md",
+      "evidence": "Graduación S27 (2026-11-21): evidencia en la PR #1638 (docs/evidence/graduacion-s27/SE-403.md). Entrega: PR #1171. Con resto: RESTO-403-a: test «una ejecución limpia peor no reemplaza la frontera» (falla con la mutación better=True). RESTO-403-b: test de concurrencia que falle sin flock, o documentar que el cerrojo solo se verifica por lectura. Sin código de producto.",
       "phase": "C",
       "delivery": {
         "merge_pr": 1171,
         "main_commit": "6d6252b5",
         "verified_on": "2026-09-30"
+      },
+      "note": "Graduada con resto; el resto queda en la cola S27. RESTO-403-a: test «una ejecución limpia peor no reemplaza la frontera» (falla con la mutación better=True). RESTO-403-b: test de concurrencia que falle sin flock, o documentar que el cerrojo solo se verifica por lectura. Sin código de producto.",
+      "completion": {
+        "merge_pr": 1171,
+        "acceptance_evidence": [
+          {
+            "criterion": "AC (revisión de graduación S27, PR #1638)",
+            "file": "docs/specs/SE-403-benchmark-evidence-frontier.spec.md"
+          },
+          {
+            "criterion": "tests de los AC",
+            "file": "tests/test-se403-bench-evidence.bats"
+          }
+        ],
+        "human_review": {
+          "status": "APPROVED",
+          "evidence": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27). Evidencia de revisión: PR #1638."
+        }
       }
     },
     {
       "id": "SE-404",
-      "status": "APPROVED",
-      "approval": "Operadora 2026-09-27: 'Redacta todas las specs que necesites y adelante con todas las propuestas en sprint nocturno'",
+      "status": "IMPLEMENTED",
+      "approval": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27)",
       "priority": "P1",
       "title": "Proceso proporcional: G13 v2 y una corrección por revisión",
-      "evidence": "PR #1170 mergeada 2026-09-28 sin review registrada; graduación pendiente de revisión humana (completion.human_review). Spec: docs/specs/SE-404-proportional-process-gates.spec.md",
+      "evidence": "Graduación S27 (2026-11-21): evidencia en la PR #1638 (docs/evidence/graduacion-s27/SE-404.md). Entrega: PR #1170.",
       "phase": "B",
       "delivery": {
         "merge_pr": 1170,
@@ -319,33 +342,21 @@
         "verified_on": "2026-09-30"
       },
       "completion": {
-        "merge_pr": 1336,
+        "merge_pr": 1170,
         "acceptance_evidence": [
           {
-            "criterion": "AC1-AC6 (G13 v2, Fix-trace)",
-            "file": "tests/structure/test-se404-g13-v2.bats",
-            "authority": "simulada",
-            "authority_required": "simulada"
+            "criterion": "AC (revisión de graduación S27, PR #1638)",
+            "file": "docs/specs/SE-404-proportional-process-gates.spec.md"
           },
           {
-            "criterion": "AC7 (COURT_MAX_FIX_ROUNDS=1)",
-            "file": "tests/test-se404-court-one-fix.bats",
-            "authority": "estatica",
-            "authority_required": "estatica"
-          },
-          {
-            "criterion": "AC8 (crc con más de una ronda)",
-            "file": "tests/test-se404-court-one-fix.bats",
-            "authority": "simulada",
-            "authority_required": "simulada"
-          },
-          {
-            "criterion": "AC9 (BATS 21/21 y 8/8, auditor 89/84)",
-            "file": "docs/evidence/planning-closure-review-20261023.md",
-            "authority": "simulada",
-            "authority_required": "simulada"
+            "criterion": "tests de los AC",
+            "file": "tests/structure/test-se404-g13-v2.bats"
           }
-        ]
+        ],
+        "human_review": {
+          "status": "APPROVED",
+          "evidence": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27). Evidencia de revisión: PR #1638."
+        }
       },
       "note": "Código de G13 v2 en #1336; #1170 (spec original) se fusionó sin revisión L3. 2026-10-23 conciliación: todos los AC cubiertos en main (docs/evidence/planning-closure-review-20261023.md); completion preparado sin human_review, la graduación espera la revisión de la operadora."
     },
@@ -391,10 +402,10 @@
     },
     {
       "id": "SE-406",
-      "status": "DEFERRED",
+      "status": "SUPERSEDED",
       "priority": "P3",
       "title": "Savia Relay: canal activo con la operadora por WhatsApp",
-      "note": "Propuesta de canal en fase B, después del núcleo y sus contratos; decisiones D1-D8 abiertas. Sin implementación ni mensajes reales hasta aprobación específica. No desplaza SE-401/L31.",
+      "note": "Sustituida por SE-431 D3 y SE-430: los avisos urgentes y el Relay de Soul van por la app móvil de Space, como ya dice la cabecera de la propia spec. Sin dependientes.",
       "evidence": "docs/specs/SE-406-whatsapp-operator-channel.spec.md",
       "phase": "B",
       "deferral": "Aparcada: los avisos y el Relay de Soul van por la app móvil de Savia Space (SE-430, SE-431 D3). Hoy la app consulta cada 15 minutos o más; se revisa cuando se decida el push propio de SE-430 (D3), o si la app no basta para lo urgente."
@@ -429,13 +440,14 @@
     },
     {
       "id": "SE-408",
-      "status": "APPROVED",
+      "status": "DEFERRED",
       "priority": "P2",
       "title": "Automatización móvil por árbol de accesibilidad (mobile-mcp) bajo soberanía",
       "note": "Primer paso: feasibility probe S0 (telemetría desactivada verificada, versión fijada)",
       "evidence": "docs/specs/SE-408-mobile-accessibility-automation.spec.md",
-      "phase": "E",
-      "approval": "Operadora 2026-10-27: AskUserQuestion"
+      "phase": "aparcado",
+      "approval": "Operadora 2026-10-27: AskUserQuestion",
+      "deferral": "2026-11-18 (propuesta de la orquestadora, pendiente de confirmar por la operadora): aparcada. Fase E y P2: ningún caso de uso móvil en curso que consuma la automatización, y la spec empieza por una sonda de viabilidad sin producto detrás. Nada construido. Retoma con un caso de uso concreto y la Fase E abierta."
     },
     {
       "id": "SE-409",
@@ -1085,53 +1097,33 @@
     },
     {
       "id": "SE-442",
-      "status": "APPROVED",
+      "status": "IMPLEMENTED",
       "priority": "P0",
       "title": "Cadena de suministro de la CI: acciones fijadas por SHA, Dependabot, CodeQL, Scorecard y divulgación coordinada",
-      "note": "20 de 51 referencias uses: sin SHA (medido en main a15eae38f); sin dependabot.yml, CodeQL ni Scorecard. Esfuerzo S, sin dependencias. Delta 2026-10-20: S5 requisitos de Python con hashes (el único fichero real es scripts/requirements-memory.txt, 0 hashes). 2026-10-23 conciliación: AC cubiertos en main salvo AC5 (Scorecard no corrió en el PR; la operadora decide) (docs/evidence/planning-closure-review-20261023.md); completion preparado sin human_review, la graduación espera la revisión de la operadora.",
-      "evidence": "docs/specs/SE-442-ci-supply-chain-hardening.spec.md",
+      "note": "Graduada con resto; el resto queda en la cola S27. RESTO-442-a (S): enmendar AC5, Scorecard no corre en el PR (solo en main por push y semanal): «CodeQL en el PR; Scorecard en main». RESTO-442-b (S): enmendar AC9, hay tres pip install sin hash (evals-ci.yaml:60 y :62, templates/pr-agent-review.yml:96); registrarlos como excepción con motivo o fijarlos con hash. RESTO-442-c (decisión de la operadora): triaje de las alertas abiertas de code scanning (59 al corte: 1 crítica, 19 altas), cada una corregida o descartada con motivo.",
+      "evidence": "Graduación S27 (2026-11-21): evidencia en la PR #1639 (docs/evidence/graduacion-s27/SE-442.md). Entrega: PR #1332. Con resto: RESTO-442-a (S): enmendar AC5, Scorecard no corre en el PR (solo en main por push y semanal): «CodeQL en el PR; Scorecard en main». RESTO-442-b (S): enmendar AC9, hay tres pip install sin hash (evals-ci.yaml:60 y :62, templates/pr-agent-review.yml:96); registrarlos como excepción con motivo o fijarlos con hash. RESTO-442-c (decisión de la operadora): triaje de las alertas abiertas de code scanning (59 al corte: 1 crítica, 19 altas), cada una corregida o descartada con motivo.",
       "phase": "A",
-      "approval": "Operadora 2026-10-20: AskUserQuestion, sprint nocturno de Savia",
+      "approval": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27)",
       "completion": {
         "merge_pr": 1332,
         "acceptance_evidence": [
           {
-            "criterion": "AC1-AC3, AC5 YAML (acciones fijadas por SHA)",
-            "file": "tests/test-ci-actions-pinned.bats",
-            "authority": "simulada",
-            "authority_required": "simulada"
+            "criterion": "AC (revisión de graduación S27, PR #1639)",
+            "file": "docs/specs/SE-442-ci-supply-chain-hardening.spec.md"
           },
           {
-            "criterion": "AC4 (dependabot.yml)",
-            "file": ".github/dependabot.yml",
-            "authority": "estatica",
-            "authority_required": "estatica"
+            "criterion": "tests de los AC",
+            "file": "tests/test-ci-actions-pinned.bats"
           },
           {
-            "criterion": "AC5 (CodeQL corrió en el PR; Scorecard solo en main: el AC pide ambos en el PR, decisión de la operadora)",
-            "file": "docs/evidence/planning-closure-review-20261023.md",
-            "authority": "simulada",
-            "authority_required": "real"
-          },
-          {
-            "criterion": "AC7 (validate-ci-local --quick 13/13)",
-            "file": "docs/evidence/planning-closure-review-20261023.md",
-            "authority": "real",
-            "authority_required": "real"
-          },
-          {
-            "criterion": "AC8-AC9 (requisitos con hashes)",
-            "file": "tests/test-requirements-hashed.bats",
-            "authority": "simulada",
-            "authority_required": "simulada"
-          },
-          {
-            "criterion": "AC6 (SECURITY.md con 3 secciones)",
-            "file": "SECURITY.md",
-            "authority": "estatica",
-            "authority_required": "estatica"
+            "criterion": "tests de los AC",
+            "file": "tests/test-requirements-hashed.bats"
           }
-        ]
+        ],
+        "human_review": {
+          "status": "APPROVED",
+          "evidence": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27). Evidencia de revisión: PR #1639."
+        }
       }
     },
     {
@@ -1146,80 +1138,68 @@
     },
     {
       "id": "SE-444",
-      "status": "APPROVED",
+      "status": "IMPLEMENTED",
       "priority": "P0",
       "title": "Autoridad del verificador en los criterios de aceptación y cobertura no verificada explícita",
       "note": "Solo informe: no cambia el resultado del predicado de cierre. Refuerza S03/S04 (no certificar por presencia de ficheros). 2026-10-23 conciliación: todos los AC cubiertos en main (docs/evidence/planning-closure-review-20261023.md); completion preparado sin human_review, la graduación espera la revisión de la operadora.",
-      "evidence": "docs/specs/SE-444-verifier-authority-ac-closure.spec.md",
+      "evidence": "Graduación S27 (2026-11-21): evidencia en la PR #1639 (docs/evidence/graduacion-s27/SE-444.md). Entrega: PR #1334.",
       "phase": "A",
-      "approval": "Operadora 2026-10-20: AskUserQuestion, sprint nocturno de Savia",
+      "approval": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27)",
       "completion": {
         "merge_pr": 1334,
         "acceptance_evidence": [
           {
-            "criterion": "AC1 (regla de autoridad)",
-            "file": "docs/rules/domain/ac-verifier-authority.md",
-            "authority": "estatica",
-            "authority_required": "estatica"
+            "criterion": "AC (revisión de graduación S27, PR #1639)",
+            "file": "docs/specs/SE-444-verifier-authority-ac-closure.spec.md"
           },
           {
-            "criterion": "AC2-AC5 (plantilla, listado, regresión del predicado, validate-ci-local)",
-            "file": "tests/test-planning-completion-authority.bats",
-            "authority": "simulada",
-            "authority_required": "simulada"
+            "criterion": "tests de los AC",
+            "file": "docs/rules/domain/ac-verifier-authority.md"
           },
           {
-            "criterion": "AC5-AC7 (ejecución real: sección impresa, roadmap validate y entropía PASS)",
-            "file": "docs/evidence/planning-closure-review-20261023.md",
-            "authority": "real",
-            "authority_required": "real"
+            "criterion": "tests de los AC",
+            "file": "tests/test-planning-completion-authority.bats"
           }
-        ]
+        ],
+        "human_review": {
+          "status": "APPROVED",
+          "evidence": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27). Evidencia de revisión: PR #1639."
+        }
       }
     },
     {
       "id": "SE-445",
-      "status": "APPROVED",
+      "status": "IMPLEMENTED",
       "priority": "P1",
       "title": "Salvaguardas de ejecución autónoma: repetición bloqueante, presupuesto de turnos, revisor de acciones y criterio de éxito",
       "note": "Convierte en enforcement dos reglas de autonomous-safety hoy solo de texto (3 repeticiones, time-box visible). 2026-10-23 conciliación: todos los AC cubiertos en main (docs/evidence/planning-closure-review-20261023.md); completion preparado sin human_review, la graduación espera la revisión de la operadora.",
-      "evidence": "docs/specs/SE-445-autonomous-execution-safeguards.spec.md",
+      "evidence": "Graduación S27 (2026-11-21): evidencia en la PR #1639 (docs/evidence/graduacion-s27/SE-445.md). Entrega: PR #1335.",
       "phase": "A",
-      "approval": "Operadora 2026-10-20: AskUserQuestion, sprint nocturno de Savia",
+      "approval": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27)",
       "completion": {
         "merge_pr": 1335,
         "acceptance_evidence": [
           {
-            "criterion": "AC1-AC2 (repetición bloqueante)",
-            "file": "tests/test-repeat-tool-guard-block.bats",
-            "authority": "simulada",
-            "authority_required": "simulada"
+            "criterion": "AC (revisión de graduación S27, PR #1639)",
+            "file": "docs/specs/SE-445-autonomous-execution-safeguards.spec.md"
           },
           {
-            "criterion": "AC3 (presupuesto de turnos)",
-            "file": "tests/test-turn-budget-inject.bats",
-            "authority": "simulada",
-            "authority_required": "simulada"
+            "criterion": "tests de los AC",
+            "file": "tests/test-action-review.bats"
           },
           {
-            "criterion": "AC4-AC6, AC8 (revisor de acciones, doble opt-in)",
-            "file": "tests/test-action-review.bats",
-            "authority": "simulada",
-            "authority_required": "simulada"
+            "criterion": "tests de los AC",
+            "file": "tests/test-repeat-tool-guard.bats"
           },
           {
-            "criterion": "AC7 (success_checks y max_retries)",
-            "file": "tests/test-automation-success-checks.bats",
-            "authority": "simulada",
-            "authority_required": "simulada"
-          },
-          {
-            "criterion": "AC9 (validate-ci-local y entropía)",
-            "file": "docs/evidence/planning-closure-review-20261023.md",
-            "authority": "real",
-            "authority_required": "real"
+            "criterion": "tests de los AC",
+            "file": "tests/test-turn-budget-inject.bats"
           }
-        ]
+        ],
+        "human_review": {
+          "status": "APPROVED",
+          "evidence": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27). Evidencia de revisión: PR #1639."
+        }
       }
     },
     {
@@ -1234,13 +1214,14 @@
     },
     {
       "id": "SE-447",
-      "status": "APPROVED",
+      "status": "DEFERRED",
       "priority": "P2",
       "title": "Contexto acotado en sesiones largas: una sola captura viva, tope absoluto de compactación y clasificación de acciones de riesgo",
       "note": "S1 mide antes de fijar valores; S2 y S4 esperan a SE-439 tras F0.",
       "evidence": "docs/specs/SE-447-bounded-context-long-sessions.spec.md",
-      "phase": "E",
-      "approval": "Operadora 2026-10-27: AskUserQuestion"
+      "phase": "aparcado",
+      "approval": "Operadora 2026-10-27: AskUserQuestion",
+      "deferral": "2026-11-18 (propuesta de la orquestadora, pendiente de confirmar por la operadora): aparcada. Fase E y P2: S1 solo mide y S2/S4 esperan a SE-439, que aún no ha cerrado F0; sin incidente medido de contexto desbordado. Nada construido. Retoma cuando SE-439 cierre F0 o aparezca una sesión larga que falle."
     },
     {
       "id": "SE-448",
@@ -1254,60 +1235,63 @@
     },
     {
       "id": "SE-449",
-      "status": "APPROVED",
+      "status": "DEFERRED",
       "priority": "P2",
       "title": "Estado epistémico en hallazgos e informes: observado, derivado, inferido, desconocido",
       "note": "Etiqueta opcional; sin etiqueta el tribunal no cambia.",
       "evidence": "docs/specs/SE-449-epistemic-status-in-reports.spec.md",
-      "phase": "D",
-      "approval": "Operadora 2026-10-27: AskUserQuestion"
+      "phase": "aparcado",
+      "approval": "Operadora 2026-10-27: AskUserQuestion",
+      "deferral": "2026-11-18 (propuesta de la orquestadora, pendiente de confirmar por la operadora): aparcada. P2: la etiqueta de estado epistémico es opcional y sin etiqueta el tribunal no cambia, así que hoy no la consume nadie. Nada construido. Retoma cuando un tribunal o informe real necesite distinguir observado de inferido."
     },
     {
       "id": "SE-450",
-      "status": "APPROVED",
+      "status": "DEFERRED",
       "priority": "P2",
       "title": "Instaladores aditivos e idempotentes y propiedad de procesos con identidad de arranque",
       "note": "S1 y S3 empiezan con auditoría o prueba, no con cambio.",
       "evidence": "docs/specs/SE-450-installer-and-process-ownership-hygiene.spec.md",
-      "phase": "D",
-      "approval": "Operadora 2026-10-27: AskUserQuestion"
+      "phase": "aparcado",
+      "approval": "Operadora 2026-10-27: AskUserQuestion",
+      "deferral": "2026-11-18 (propuesta de la orquestadora, pendiente de confirmar por la operadora): aparcada. P2: S1 y S3 empiezan con una auditoría o prueba sin cambio de producto y no hay fallo de instalador o de procesos huérfanos medido pendiente; sin PR concreto que lo respalde hoy. Nada construido. Retoma con un fallo de instalación reproducible."
     },
     {
       "id": "SE-451",
-      "status": "APPROVED",
+      "status": "IMPLEMENTED",
       "priority": "P1",
       "title": "Gobernanza de contribuciones: DCO frente a CLA y metadatos de licencia por fichero",
       "note": "La premisa de licencia dual del informe origen es falsa en el repo público (LICENSE-ENTERPRISE.md); recomendación DCO, decisión de la operadora. 2026-10-23 conciliación: todos los AC cubiertos en main (docs/evidence/planning-closure-review-20261023.md); completion preparado sin human_review, la graduación espera la revisión de la operadora.",
-      "evidence": "docs/specs/SE-451-contribution-governance-dco.spec.md",
+      "evidence": "Graduación S27 (2026-11-21): evidencia en la PR #1639 (docs/evidence/graduacion-s27/SE-451.md). Entrega: PR #1331.",
       "phase": "A",
-      "approval": "Operadora 2026-10-20: AskUserQuestion, DCO (no CLA)",
+      "approval": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27)",
       "completion": {
         "merge_pr": 1331,
         "acceptance_evidence": [
           {
-            "criterion": "AC1-AC4 (DCO en CONTRIBUTING, lógica del workflow, permisos, SHA)",
-            "file": "tests/test-dco-check.bats",
-            "authority": "simulada",
-            "authority_required": "simulada"
+            "criterion": "AC (revisión de graduación S27, PR #1639)",
+            "file": "docs/specs/SE-451-contribution-governance-dco.spec.md"
           },
           {
-            "criterion": "AC5-AC6 no aplican (D1 = DCO; S4 no se hizo); AC7 validate-ci-local verde",
-            "file": "docs/evidence/planning-closure-review-20261023.md",
-            "authority": "real",
-            "authority_required": "real"
+            "criterion": "tests de los AC",
+            "file": "tests/test-dco-check.bats"
           }
-        ]
+        ],
+        "human_review": {
+          "status": "APPROVED",
+          "evidence": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27). Evidencia de revisión: PR #1639."
+        }
       }
     },
     {
       "id": "SE-452",
-      "status": "APPROVED",
+      "status": "DEFERRED",
       "priority": "P3",
       "title": "Suite de conformidad ejecutable publicada junto a cada contrato de interoperabilidad",
       "note": "Piloto sobre un solo contrato; prematura sin implementadores externos, se encola dentro del laboratorio de conformidad.",
       "evidence": "docs/specs/SE-452-contract-conformance-suites.spec.md",
-      "phase": "C",
-      "approval": "Operadora 2026-10-27: AskUserQuestion"
+      "phase": "aparcado",
+      "approval": "Operadora 2026-10-27: AskUserQuestion",
+      "deferral": "2026-11-18 (propuesta de la orquestadora, pendiente de confirmar por la operadora): aparcada. P3 y fase C: la propia spec la califica de prematura sin implementadores externos del contrato; no hay quien consuma la suite de conformidad. Nada construido. Retoma cuando exista un implementador externo."
     },
     {
       "id": "SE-453",
@@ -1321,13 +1305,14 @@
     },
     {
       "id": "SE-454",
-      "status": "APPROVED",
+      "status": "DEFERRED",
       "priority": "P2",
       "title": "Invariantes negativos como tests sobre fuentes sensibles y aserción de red en analizadores",
       "note": "Los invariantes se cumplen hoy (medido); el test los fija. La guardia de red es aserción de pruebas, no control.",
       "evidence": "docs/specs/SE-454-negative-invariant-tests.spec.md",
-      "phase": "D",
-      "approval": "Operadora 2026-10-27: AskUserQuestion"
+      "phase": "aparcado",
+      "approval": "Operadora 2026-10-27: AskUserQuestion",
+      "deferral": "2026-11-18 (propuesta de la orquestadora, pendiente de confirmar por la operadora): aparcada. P2: los invariantes que fijaría ya se cumplen hoy (lo constata la propia spec, sin comprobación nueva en esta propuesta) y no hay incidente propio; el valor es solo de regresión. Nada construido. Retoma tras la primera regresión de un invariante o cuando entre código sensible nuevo (broker, lectura de cúpulas N3+)."
     },
     {
       "id": "SE-464",
@@ -1360,13 +1345,14 @@
     },
     {
       "id": "SE-467",
-      "status": "APPROVED",
+      "status": "DEFERRED",
       "priority": "P2",
       "title": "El auditor de tests puntúa el idioma del nombre, no el caso probado",
       "note": "D2 de SE-456 medida: certifican el 83 % de ficheros en inglés y el 43 % en español; en S03 con mutación >=90 %, 8 de 57 con el motor y 35 con léxico en español. Opciones: (a) motor, (b) renombrar 1483 tests.",
       "evidence": "docs/specs/SE-467-auditor-language-bias.spec.md",
-      "phase": "D",
-      "approval": "Operadora 2026-10-27: AskUserQuestion"
+      "phase": "aparcado",
+      "approval": "Operadora 2026-10-27: AskUserQuestion",
+      "deferral": "2026-11-18 (propuesta de la orquestadora, pendiente de confirmar por la operadora): aparcada. P2: el sesgo de idioma del auditor de tests está medido, pero la spec obliga a elegir entre cambiar el motor y renombrar 1483 tests (D1) y esa decisión no está tomada. Nada construido. Retoma al decidir D1; el trabajo de mutación de S03 sigue sin depender de ella."
     },
     {
       "id": "SE-474",
@@ -1379,13 +1365,14 @@
     },
     {
       "id": "SE-458",
-      "status": "APPROVED",
+      "status": "DEFERRED",
       "priority": "P1",
       "title": "Presupuesto de atención humana: tope de PRs esperando revisión, lotes y prioridad",
       "note": "Medido 2026-10-23: 20 PRs de agente en borrador, 15 del día, una revisora; WIP solo limita iniciativas.",
       "evidence": "docs/specs/SE-458-human-review-attention-budget.spec.md",
-      "phase": "D",
-      "approval": "Operadora 2026-10-27: AskUserQuestion"
+      "phase": "aparcado",
+      "approval": "Operadora 2026-10-27: AskUserQuestion",
+      "deferral": "2026-11-18 (propuesta de la orquestadora, pendiente de confirmar por la operadora): aparcada. Tope de PRs esperando revisión: la spec necesita decisiones D1-D3 de la operadora (tope, excepción P0, tope de lotes especiales) que no están tomadas. Sigue vigente la medición del 2026-10-23 (20 PRs de agente en borrador, una revisora), sin tope de PRs esperando revisión. Nada construido. Retoma tras fijar D1-D3."
     },
     {
       "id": "SE-459",
@@ -1429,43 +1416,95 @@
     },
     {
       "id": "SE-463",
-      "status": "APPROVED",
+      "status": "DEFERRED",
       "priority": "P2",
       "title": "Cobertura de supervisión: reconciliar llamadas con lo que vieron los guards y fallar cerrado",
       "note": "Ninguna reconciliación de llamadas contra guards; SE-402 cubre solo ficheros y en aviso.",
       "evidence": "docs/specs/SE-463-supervision-coverage-reconciliation.spec.md",
-      "phase": "D",
-      "approval": "Operadora 2026-10-27: AskUserQuestion"
+      "phase": "aparcado",
+      "approval": "Operadora 2026-10-27: AskUserQuestion",
+      "deferral": "2026-11-18 (propuesta de la orquestadora, pendiente de confirmar por la operadora): aparcada. P2, riesgo L2: la reconciliación de llamadas contra guards queda detrás de las seis specs de seguridad que sí se construyen; además necesita S0 (identificador de llamada por frontend) y las decisiones D1-D3. Nada construido. Retoma tras esas seis; es la candidata natural a reemplazar a cualquiera que se retire."
     },
     {
       "id": "SE-455",
-      "status": "APPROVED",
+      "status": "IMPLEMENTED",
       "priority": "P2",
       "title": "Ingeniería inversa para la soberanía tecnológica: REA como herramienta externa opcional con puerta de autorización",
-      "note": "La skill no instala nada; puerta A/B/C/D con doble confirmación y base legal. Revisión legal antes del merge (D1).",
-      "evidence": "docs/specs/SE-455-reverse-engineering-sovereignty.spec.md",
+      "note": "Graduada con resto; el resto queda en la cola S27. RESTO-455-a (S): emergency-status.sh no debe morir si nvidia-smi falla (|| true en la línea de GPU) y test-sovereignty-auditor.bats debe simular un nvidia-smi que falle, con caso que falle antes y pase después. RESTO-455-b (decisión de la operadora): revisión legal D1 de las citas y retirada de las marcas de pendiente.",
+      "evidence": "Graduación S27 (2026-11-21): evidencia en la PR #1638 (docs/evidence/graduacion-s27/SE-455.md). Entrega: PR #1358. Con resto: RESTO-455-a (S): emergency-status.sh no debe morir si nvidia-smi falla (|| true en la línea de GPU) y test-sovereignty-auditor.bats debe simular un nvidia-smi que falle, con caso que falle antes y pase después. RESTO-455-b (decisión de la operadora): revisión legal D1 de las citas y retirada de las marcas de pendiente.",
       "phase": "D",
-      "approval": "Operadora 2026-10-23: AskUserQuestion"
+      "approval": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27)",
+      "completion": {
+        "merge_pr": 1358,
+        "acceptance_evidence": [
+          {
+            "criterion": "AC (revisión de graduación S27, PR #1638)",
+            "file": "docs/specs/SE-455-reverse-engineering-sovereignty.spec.md"
+          },
+          {
+            "criterion": "tests de los AC",
+            "file": "tests/test-se-455-reverse-engineering-sovereignty.bats"
+          }
+        ],
+        "human_review": {
+          "status": "APPROVED",
+          "evidence": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27). Evidencia de revisión: PR #1638."
+        }
+      }
     },
     {
       "id": "SE-456",
-      "status": "APPROVED",
+      "status": "IMPLEMENTED",
       "priority": "P1",
       "title": "Tests que no pueden fallar: detector de vacuidad y criterio de evidencia de REA en la QA",
-      "note": "Ratchet bloqueante sobre línea base; un fichero con vacuidad no certifica; reparación por tandas.",
-      "evidence": "docs/specs/SE-456-test-vacuity-evidence-criteria.spec.md",
+      "note": "Graduada con resto; el resto queda en la cola S27. RESTO-456-a: reparar las cuatro aserciones de setup() (aserción real o borrado) y decidir si el detector se extiende a setup() con un caso que lo marque; contador 4 antes, 0 después. Registrar la respuesta de la operadora a D1 en la spec.",
+      "evidence": "Graduación S27 (2026-11-21): evidencia en la PR #1638 (docs/evidence/graduacion-s27/SE-456.md). Entrega: PR #1350. Con resto: RESTO-456-a: reparar las cuatro aserciones de setup() (aserción real o borrado) y decidir si el detector se extiende a setup() con un caso que lo marque; contador 4 antes, 0 después. Registrar la respuesta de la operadora a D1 en la spec.",
       "phase": "D",
-      "approval": "Operadora 2026-10-23: AskUserQuestion"
+      "approval": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27)",
+      "completion": {
+        "merge_pr": 1350,
+        "acceptance_evidence": [
+          {
+            "criterion": "AC (revisión de graduación S27, PR #1638)",
+            "file": "docs/specs/SE-456-test-vacuity-evidence-criteria.spec.md"
+          },
+          {
+            "criterion": "tests de los AC",
+            "file": "tests/bats/test-se-456-test-vacuity.bats"
+          }
+        ],
+        "human_review": {
+          "status": "APPROVED",
+          "evidence": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27). Evidencia de revisión: PR #1638."
+        }
+      }
     },
     {
       "id": "SE-457",
-      "status": "APPROVED",
+      "status": "IMPLEMENTED",
       "priority": "P2",
       "title": "Skill harness-architecture: arquitectura de harness, metaharness, flujos largos, bucles y sprints",
       "note": "Skill entregada en la PR #1361; la spec sigue PROPOSED hasta la aprobación de la operadora.",
-      "evidence": "docs/specs/SE-457-harness-architecture-skill.spec.md",
+      "evidence": "Graduación S27 (2026-11-21): evidencia en la PR #1633 (docs/evidence/graduacion-s27/SE-457.md). Entrega: PR #1361.",
       "phase": "D",
-      "approval": "Operadora 2026-10-27: AskUserQuestion"
+      "approval": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27)",
+      "completion": {
+        "merge_pr": 1361,
+        "acceptance_evidence": [
+          {
+            "criterion": "AC (revisión de graduación S27, PR #1633)",
+            "file": "docs/specs/SE-457-harness-architecture-skill.spec.md"
+          },
+          {
+            "criterion": "tests de los AC",
+            "file": "tests/test-harness-architecture.bats"
+          }
+        ],
+        "human_review": {
+          "status": "APPROVED",
+          "evidence": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27). Evidencia de revisión: PR #1633."
+        }
+      }
     },
     {
       "id": "SE-468",
@@ -1479,13 +1518,14 @@
     },
     {
       "id": "SE-469",
-      "status": "APPROVED",
+      "status": "DEFERRED",
       "priority": "P1",
       "title": "Tribunales medidos con sus propios golden sets",
       "note": "150 casos esperados (50 por tribunal) solo validados por esquema; ningún script los ejecuta y el registro FP/FN no tiene datos reales. Primer uso: 30 casos con tope de gasto.",
       "evidence": "docs/specs/SE-469-tribunal-golden-set-live-runs.spec.md",
-      "phase": "A",
-      "approval": "Operadora 2026-10-27: AskUserQuestion"
+      "phase": "aparcado",
+      "approval": "Operadora 2026-10-27: AskUserQuestion",
+      "deferral": "2026-11-18 (propuesta de la orquestadora, pendiente de confirmar por la operadora): aparcada. Ejecutar los golden sets de los tribunales cuesta dinero de modelo y exige fijar el tope D1 y dónde se publica el informe D2, aún sin decidir; sin un incidente de tribunal que lo exija. Nada construido. SE-474, SE-477, SE-476 y SE-470 la citan como apoyo, y SE-468 le delega el criterio de salida de que la fixture saboteada dé findings (sin dueño mientras esté aparcada): dependencias por reconfirmar al retomarla. Retoma al fijar D1/D2."
     },
     {
       "id": "SE-470",
@@ -1499,23 +1539,40 @@
     },
     {
       "id": "SE-471",
-      "status": "APPROVED",
+      "status": "IMPLEMENTED",
       "priority": "P1",
       "title": "Relevo nocturno con evidencia: declarado, validado y aceptado",
       "note": "159 marcas de fin de referencia, 21 % no OK; el OK es autodeclarado y el ledger SE-349 tiene 3 entradas. Script de solo lectura con tope de decisiones y kill criterion.",
-      "evidence": "docs/specs/SE-471-overnight-handoff-evidence-digest.spec.md",
+      "evidence": "Graduación S27 (2026-11-21): evidencia en la PR #1633 (docs/evidence/graduacion-s27/SE-471.md). Entrega: PR #1486.",
       "phase": "A",
-      "approval": "Operadora 2026-10-27: AskUserQuestion"
+      "approval": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27)",
+      "completion": {
+        "merge_pr": 1486,
+        "acceptance_evidence": [
+          {
+            "criterion": "AC (revisión de graduación S27, PR #1633)",
+            "file": "docs/specs/SE-471-overnight-handoff-evidence-digest.spec.md"
+          },
+          {
+            "criterion": "tests de los AC",
+            "file": "tests/test-se471-overnight-handoff-digest.bats"
+          }
+        ],
+        "human_review": {
+          "status": "APPROVED",
+          "evidence": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27). Evidencia de revisión: PR #1633."
+        }
+      }
     },
     {
       "id": "SE-472",
-      "status": "APPROVED",
+      "status": "RETIRED",
       "priority": "P2",
       "title": "Vigencia de la autoridad comprobada antes de cada tarea nocturna",
-      "note": "overnight-sprint-loop.sh no vuelve a comprobar grants entre tareas; operator-grant.sh check ya existe y solo lo usa push-pr.sh.",
+      "note": "Retirada/enmienda 2026-11-20 por decisión de la operadora (pregunta interactiva): nada llama a overnight-sprint-loop.sh; la autoridad de fusión la comprueba SE-512. Código recuperable del historial de git.",
       "evidence": "docs/specs/SE-472-overnight-per-task-authority-check.spec.md",
       "phase": "A",
-      "approval": "Operadora 2026-10-27: AskUserQuestion"
+      "approval": "Operadora 2026-11-20: pregunta interactiva (retirar)"
     },
     {
       "id": "SE-473",
@@ -1529,10 +1586,10 @@
     },
     {
       "id": "SE-475",
-      "status": "PROPOSED",
+      "status": "SUPERSEDED",
       "priority": "P2",
       "title": "Clase del bloqueo en los mensajes de hook: FORMA o POLÍTICA",
-      "note": "0 de 41 hooks con exit 2 y 27 guards TS declaran la clase del bloqueo; el agente adivina si puede reformular. Prefijo FORMA:/POLÍTICA:, biblioteca bash+TS y ratchet. Revisión de Anthropic Research en Savia Labs (privado), 2026-10-29.",
+      "note": "Absorbida por SE-510 D2: la clase FORMA o POLÍTICA es un campo del registro de bloqueos y un prefijo del mensaje, con la misma biblioteca bash y TS. Tocaban los mismos hooks y guards.",
       "evidence": "docs/specs/SE-475-hook-block-class-contract.spec.md",
       "phase": "D"
     },
@@ -1565,23 +1622,57 @@
     },
     {
       "id": "SE-480",
-      "status": "APPROVED",
+      "status": "IMPLEMENTED",
       "priority": "P0",
       "title": "Vaults: RAG autónomo (recarga del registro y sincronización por el servicio)",
       "note": "El MCP leía el registro una sola vez; tras reactivar el RAG seguía viendo enabled:false. Recarga en caliente + autosync en el servicio A2A + Restart=always.",
-      "evidence": "docs/specs/SE-480-vaults-rag-autonomous.spec.md",
+      "evidence": "Graduación S27 (2026-11-21): evidencia en la PR #1633 (docs/evidence/graduacion-s27/SE-480.md). Entrega: PR #1418.",
       "phase": "D",
-      "approval": "Operadora 2026-10-30: AskUserQuestion (opción: recarga en caliente + servicio sincronizador)"
+      "approval": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27)",
+      "completion": {
+        "merge_pr": 1418,
+        "acceptance_evidence": [
+          {
+            "criterion": "AC (revisión de graduación S27, PR #1633)",
+            "file": "docs/specs/SE-480-vaults-rag-autonomous.spec.md"
+          },
+          {
+            "criterion": "tests de los AC",
+            "file": "projects/savia-vaults/tests/e2e/mcp-registry-reload.test.ts"
+          }
+        ],
+        "human_review": {
+          "status": "APPROVED",
+          "evidence": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27). Evidencia de revisión: PR #1633."
+        }
+      }
     },
     {
       "id": "SE-481",
-      "status": "APPROVED",
+      "status": "IMPLEMENTED",
       "priority": "P0",
       "title": "Vaults: clasificación con cierre seguro y polaridad en la búsqueda léxica",
       "note": "H1 y H2 confirmados contra HEAD: confidentiality explícita rota se servía como sin nivel; negaciones eliminadas como stopwords.",
-      "evidence": "docs/specs/SE-481-vaults-classification-fail-closed.spec.md",
+      "evidence": "Graduación S27 (2026-11-21): evidencia en la PR #1637 (docs/evidence/graduacion-s27/SE-481.md). Entrega: PR #1419.",
       "phase": "D",
-      "approval": "Operadora 2026-10-30: AskUserQuestion (opción: cuarentena)"
+      "approval": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27)",
+      "completion": {
+        "merge_pr": 1419,
+        "acceptance_evidence": [
+          {
+            "criterion": "AC (revisión de graduación S27, PR #1637)",
+            "file": "docs/specs/SE-481-vaults-classification-fail-closed.spec.md"
+          },
+          {
+            "criterion": "tests de los AC",
+            "file": "projects/savia-vaults/tests/e2e/se481-quarantine.test.ts"
+          }
+        ],
+        "human_review": {
+          "status": "APPROVED",
+          "evidence": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27). Evidencia de revisión: PR #1637."
+        }
+      }
     },
     {
       "id": "SE-482",
@@ -1594,13 +1685,30 @@
     },
     {
       "id": "SE-485",
-      "status": "APPROVED",
+      "status": "IMPLEMENTED",
       "priority": "P2",
       "title": "Vaults: cinco fallos de la auditoría SVTC-00",
       "note": "Backlinks por nombre, A2A /stats por cúpula y usuario, /context oculto igual que inexistente (sin oráculo), identificadores inexistentes marcados, includeStale en todas las vistas.",
-      "evidence": "docs/specs/SE-485-vaults-audit-fixes.spec.md",
+      "evidence": "Graduación S27 (2026-11-21): evidencia en la PR #1637 (docs/evidence/graduacion-s27/SE-485.md). Entrega: PR #1427.",
       "phase": "D",
-      "approval": "Operadora 2026-10-30: AskUserQuestion (spec y arreglo ya)"
+      "approval": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27)",
+      "completion": {
+        "merge_pr": 1427,
+        "acceptance_evidence": [
+          {
+            "criterion": "AC (revisión de graduación S27, PR #1637)",
+            "file": "docs/specs/SE-485-vaults-audit-fixes.spec.md"
+          },
+          {
+            "criterion": "tests de los AC",
+            "file": "projects/savia-vaults/tests/unit/federation/search.test.ts"
+          }
+        ],
+        "human_review": {
+          "status": "APPROVED",
+          "evidence": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27). Evidencia de revisión: PR #1637."
+        }
+      }
     },
     {
       "id": "SE-486",
@@ -1613,23 +1721,57 @@
     },
     {
       "id": "SE-487",
-      "status": "APPROVED",
+      "status": "IMPLEMENTED",
       "priority": "P0",
       "title": "Clon limpio neutral y arranque en Windows",
       "note": "critical-facts versionado llevaba el perfil de quien lo generó; CLAUDE.md con rutas personales; Windows sin Git Bash bloquea todo. Guardia de CI contra datos personales en ficheros de arranque.",
-      "evidence": "docs/specs/SE-487-clean-clone-neutral-and-windows.spec.md",
+      "evidence": "Graduación S27 (2026-11-21): evidencia en la PR #1635 (docs/evidence/graduacion-s27/SE-487.md). Entrega: PR #1429.",
       "phase": "D",
-      "approval": "Operadora 2026-10-30: AskUserQuestion (Sí, P0 ya)"
+      "approval": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27)",
+      "completion": {
+        "merge_pr": 1429,
+        "acceptance_evidence": [
+          {
+            "criterion": "AC (revisión de graduación S27, PR #1635)",
+            "file": "docs/specs/SE-487-clean-clone-neutral-and-windows.spec.md"
+          },
+          {
+            "criterion": "tests de los AC",
+            "file": "tests/test-se487-clean-clone.bats"
+          }
+        ],
+        "human_review": {
+          "status": "APPROVED",
+          "evidence": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27). Evidencia de revisión: PR #1635."
+        }
+      }
     },
     {
       "id": "SE-483",
-      "status": "APPROVED",
+      "status": "IMPLEMENTED",
       "priority": "P1",
       "title": "Identidad: Savia, metaorquestadora agéntica de I+D+i",
       "note": "Frase canónica única en savia.md leída por generadores; CLAUDE.md, AGENTS.md, README, plugin, critical-facts, arranque; pm-workspace se queda como identificador técnico; PM pasa a capacidad.",
-      "evidence": "docs/specs/SE-483-savia-identity-rd-metaorchestrator.spec.md",
+      "evidence": "Graduación S27 (2026-11-21): evidencia en la PR #1637 (docs/evidence/graduacion-s27/SE-483.md). Entrega: PR #1425.",
       "phase": "D",
-      "approval": "Operadora 2026-10-30: AskUserQuestion (alcance identidad y flujos; PM como capacidad; frase Metaorquestadora I+D+i)"
+      "approval": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27)",
+      "completion": {
+        "merge_pr": 1425,
+        "acceptance_evidence": [
+          {
+            "criterion": "AC (revisión de graduación S27, PR #1637)",
+            "file": "docs/specs/SE-483-savia-identity-rd-metaorchestrator.spec.md"
+          },
+          {
+            "criterion": "tests de los AC",
+            "file": "tests/test-se483-identity.bats"
+          }
+        ],
+        "human_review": {
+          "status": "APPROVED",
+          "evidence": "Operadora 2026-11-21, pregunta interactiva «12 + 5 con resto» (revisión de graduación S27). Evidencia de revisión: PR #1637."
+        }
+      }
     },
     {
       "id": "SE-484",
@@ -1643,12 +1785,13 @@
     },
     {
       "id": "SE-488",
-      "status": "PROPOSED",
-      "priority": "P1",
+      "status": "IMPLEMENTING",
+      "priority": "P0",
       "title": "Aprobaciones por fusión de PR (operación solo móvil)",
-      "note": "Toda aprobación que amplía autoridad es una PR en un repo privado de aprobaciones que la operadora fusiona en la app; recibo de merge verificable sin red (firma web-flow, autor, un fichero, huella, caducidad, nonce). GitHub App de agentes separada; el token de la máquina excluye el repo.",
+      "note": "S1 en curso (R1 artefacto y R2 recibo de merge sin red). AC-7 (prueba real con la App) pendiente: ningún consumidor se conecta sin ella. Excepción de WIP 2026-11-10.",
       "evidence": "docs/specs/SE-488-approvals-by-pr-merge.spec.md",
-      "phase": "D"
+      "phase": "D",
+      "approval": "operadora, pregunta interactiva 2026-11-03 (Aprobada, a P0)"
     },
     {
       "id": "SE-489",
@@ -1662,12 +1805,13 @@
     },
     {
       "id": "SE-490",
-      "status": "PROPOSED",
+      "status": "APPROVED",
       "priority": "P0",
       "title": "Soul Continuidad v1: gemelo operativo en el portátil de trabajo, de solo lectura y con comunicación bidireccional",
       "note": "Herramienta personal por usuario y sin administrador, en TypeScript sobre Node.js LTS oficial y el navegador instalado, sin ejecutables propios. Lee correo, calendario, chat, documentos, gestores, repos y webs sin API en solo lectura: Graph si el inquilino lo permite y, si no, recetas web con URLs cerradas en un perfil dedicado. Responde Q1–Q4. La app de Space es bidireccional por la VPN del operador, con consulta cada 5 min y notificaciones locales, sin push ni relay; la política de atención la declara el operador. Datos de empresa sin salida a la nube.",
       "evidence": "docs/specs/SE-490-soul-continuity-work-laptop.spec.md",
-      "phase": "A"
+      "phase": "A",
+      "approval": "Operadora 2026-11-03, AskUserQuestion; se formaliza al fusionar la PR (SE-488); incluye la enmienda AC-6b (#1458)"
     },
     {
       "id": "SE-491",
@@ -1680,12 +1824,13 @@
     },
     {
       "id": "SE-496",
-      "status": "PROPOSED",
+      "status": "APPROVED",
       "priority": "P1",
       "title": "Ontología operativa gobernada: la autoridad vive fuera del modelo",
-      "note": "Contrato único de delegación (Principal/Capability/Authority/Effect) firmado ed25519 contra los firmantes de origin/main, con ámbito cerrado, precondiciones, efectos declarados y vencimiento. Kernel determinista en Python stdlib fuera del LLM, deny por defecto y sin caché; el grafo y las cúpulas solo sugieren. Ontología mínima sobre los descriptores de SE-386 con dueño declarado por atributo. 15 denegaciones con gemelo positivo (revocación local y en main, entre evaluar y ejecutar, datos ambiguos, autoridad inferida). F0 tests, F1 sombra sobre SE-343/SE-491; F2 solo con nueva decisión.",
+      "note": "F0 (kernel, ontología, batería; AC-1..9, 5b, 5c, 6b, 12, 13) fusionada en #1528 (b9b7f5543) y F1 (sombra SE-343; AC-10) en #1617 (3ee954bdd). Pendiente: AC-11 y F2, que solo salen con nueva decisión de la operadora tras el informe de 14 días de F1. Sin consumidor que decida con el kernel. Estado real con código: F0 (#1528, b9b7f5543) y F1 (#1617, 3ee954bdd) fusionadas; se mantiene APPROVED porque pasar a IMPLEMENTING supera el límite de WIP (7 > 6): decisión pendiente de la operadora.",
       "evidence": "docs/specs/SE-496-governed-operational-ontology-authority.spec.md",
-      "phase": "B"
+      "phase": "B",
+      "approval": "Operadora, pregunta interactiva 2026-11-09 («Savia Viva + tokens y efectos»), con escenas confirmadas («Confirmo las escenas»); se formaliza al fusionar la PR (SE-488)"
     },
     {
       "id": "SE-492",
@@ -1705,6 +1850,690 @@
       "evidence": "docs/specs/SE-500-merge-sprint-sin-realineacion.spec.md",
       "approval": "Operadora 2026-11-03: AskUserQuestion (Aprobada, lanza S1 y S2); se formaliza al fusionar la PR (SE-488)",
       "phase": "A"
+    },
+    {
+      "id": "SE-308",
+      "status": "PROPOSED",
+      "title": "Savia Transcriptor (núcleo de audio, VAD, capturas, transcripción y digestión)",
+      "phase": "D",
+      "evidence": "docs/evidence/sonora/se308-se312-reconciliacion.md",
+      "note": "Registro mecánico, sin cambio de estado: la spec seguía en PROPOSED y fuera del registro aunque S1-S5 están entregados. El informe de reconciliación propone IMPLEMENTED con resto (instaladores, verificación en Windows y macOS, selector automático de modelo Whisper). La decisión de estado es de la operadora."
+    },
+    {
+      "id": "SE-312",
+      "status": "PROPOSED",
+      "title": "Savia Sonora frontend: rebrand Savia, UX/UI y alineación con Savia Web",
+      "phase": "D",
+      "evidence": "docs/evidence/sonora/se308-se312-reconciliacion.md; PR #951",
+      "note": "Registro mecánico, sin cambio de estado: la spec seguía en PROPOSED y fuera del registro aunque el código está entregado en #951. El informe de reconciliación propone IMPLEMENTED con resto (AC-8 sin reproducir, revisión humana en Windows y Linux, restos internos voiceflow). La decisión de estado es de la operadora."
+    },
+    {
+      "id": "SE-493",
+      "status": "RETIRED",
+      "priority": "P0",
+      "phase": "A",
+      "title": "Effect Ledger y reconciliación de efectos ambiguos",
+      "evidence": "docs/specs/SE-493-effect-ledger-ambiguous-reconciliation.spec.md",
+      "note": "Retirada por la operadora el 2026-11-14 (pregunta interactiva, regla «conectar antes de construir»): 132 fusiones en un mes sin ninguna de resultado incierto y ningún consumidor de effect-ledger.py. El contrato vivo de reservas de fusión es scripts/f5-state.sh. Código y pruebas recuperables del historial de git. Reabrir solo si aparece un caso real de fusión incierta.",
+      "approval": "Operadora, pregunta interactiva 2026-11-09 («Savia Viva + tokens y efectos»), con escenas confirmadas («Confirmo las escenas»); se formaliza al fusionar la PR (SE-488)"
+    },
+    {
+      "id": "SE-494",
+      "status": "PROPOSED",
+      "priority": "P0",
+      "phase": "A",
+      "title": "Trazas a regresiones herméticas: extensión de SE-364",
+      "evidence": "docs/specs/SE-494-trace-hermetic-regressions.spec.md",
+      "note": "Corrige SE-364 (to_evals emite casos open en contra de su spec, nivel ausente tratado como N1, IDs por posición, wrapper que traga argumentos, paired-delta en verde con cero pares). Añade el esquema savia.trace/v1 (plan, llamada, decisión de política, decisión de autoridad, efecto, observación, recibo) sin texto libre ni secretos, 10 fallos verificados congelados como casos offline con invariantes y fail-to-pass, un gate en CI donde FAIL, INCOMPLETE y NO_COVERAGE bloquean, y OTLP opcional. Patrón tomado de Tracely-ai, leído y no ejecutado."
+    },
+    {
+      "id": "SE-495",
+      "status": "PROPOSED",
+      "priority": "P1",
+      "phase": "C",
+      "title": "Banco interno de tareas reales desde PRs de Savia",
+      "evidence": "docs/specs/SE-495-pr-task-bench.spec.md",
+      "note": "20 tareas de PRs fusionadas del repo público con verificador oculto (F2P/P2P), controles no-op = 0 y oráculo = 1, separación dev/test sellada y bloqueo de contaminación por el parche oro. Compara Claude Code, OpenCode y Codex por pares de tareas con IC95: resolución, seguridad L3/L4, coste, latencia, contexto, reintentos y revisión humana. Patrón de Repo2RLEnv, sin instalarlo."
+    },
+    {
+      "id": "SE-497",
+      "status": "APPROVED",
+      "priority": "P1",
+      "phase": "D",
+      "title": "Conocimiento vinculado a código con deriva, y aprendizaje sin autoautoridad (aprobado solo S0)",
+      "evidence": "docs/specs/SE-497-code-linked-knowledge-drift-and-learning-without-self-authority.spec.md",
+      "note": "APROBADO SOLO S0 (2026-11-23): firma humana con formato cerrado, sin interpolación en sed, registro con codificador JSON, más cierre provisional del fail-open de métricas e idempotencia del registro. Reproducido ese día en copia aislada sobre main e3687a8cd; la pieza está en uso (5 lecciones activas). S1 a S7 siguen sin aprobar y cada uno necesita su decisión. Texto anterior: Parte 1: code_refs con symbol_ref, hash normalizado y EXTRACTED/INFERRED/AMBIGUOUS en notas técnicas; estados de deriva que marcan sin ocultar; re-anclaje solo con revisión humana; medición antes/después. Parte 2: las LP ganan ámbito, evidencia, test de no regresión, caducidad y confianza; promoción solo con recibo de validación sobre holdout independiente y commit fusionado en main; activación de un commit reversible; las cifras solo bajan techos, nunca conceden autoridad (cambia SCL-006).",
+      "approval": "operadora, pregunta interactiva 2026-11-23 («Aprobar solo esa entrega y hacerla (Recommended)»); alcance: solo S0; se formaliza al fusionar (SE-488)"
+    },
+    {
+      "id": "SE-498",
+      "status": "APPROVED",
+      "priority": "P0",
+      "phase": "B",
+      "title": "STOP global y revocación entre ejecutores",
+      "evidence": "docs/specs/SE-498-global-stop-cross-executor-revocation.spec.md",
+      "note": "Plano de control local con pause, revoke, quarantine, reconcile y resume sobre los cuatro STOP actuales (merge-sprint, Soul, Yema, time-box), que pasan a adaptadores con acuse. Época de revocación monótona (máximo de local, diario, marca de instalación y origin/main) que consultan el kernel de SE-496 (HALTED, EPOCH_REVOKED, en state_digest) y el Effect Ledger de SE-493 (exit HALTED, época y stop_seq en el write-ahead). Lo que estaba en vuelo se clasifica en CONFIRMED, REJECTED, COMPENSATED o INDETERMINATE; nada incierto se informa como ausente y REJECTED es terminal en el ledger. Reanudar solo la operadora, con aprobación ligada a la parada concreta y de un solo uso, y con revalidación del grant. AC: ADV-09, ADV-10, ADV-18.",
+      "approval": "Operadora, pregunta interactiva 2026-11-09 («Savia Viva + tokens y efectos»), con escenas confirmadas («Confirmo las escenas»); se formaliza al fusionar la PR (SE-488)"
+    },
+    {
+      "id": "SE-499",
+      "status": "PROPOSED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Anclaje externo de cadenas de evidencia",
+      "evidence": "docs/specs/SE-499-external-anchoring-evidence-chains.spec.md",
+      "note": "Las cadenas por hash (ledger, revisiones y juez de merge-sprint, recibos de SE-493 y evidencia de Yema) solo se verifican contra sí mismas: reescritura completa, truncado y borrado dan «íntegra», y los contadores de presupuesto salen del propio fichero. Punto de anclaje savia-anchor/1 y verificador común que exige que la cadena extienda cada ancla. Transportes: comentario en la PR, rama de anclas protegida en repo privado con token sin administración, y firma de la operadora con clave fuera del equipo (namespace savia-evidence-anchor) en hitos. Texto del límite en las salidas mientras no haya ancla."
+    },
+    {
+      "id": "SE-501",
+      "status": "APPROVED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Derivados fuera de las PR: firma de confidencialidad, SAM y manifiesto de reglas generados en main",
+      "evidence": "docs/specs/SE-501-derivados-fuera-de-las-pr.spec.md",
+      "note": "Las PR dejan de versionar .confidentiality-signature, .scm/ generado, docs/rules/INDEX.md y rule-manifest.json (63/27/8/19 commits de main en 7 días a 2026-11-03; 12 PR abiertas chocando). En la PR: G20 rechaza D, la CI regenera y verifica sin versionar, escaneo de confidencialidad obligatorio con el escáner de la base. Tras el merge: opción B recomendada (no versionar, derived.sh ensure, prueba de main por ejecución de confidentiality-main.yml en push) frente a A (commit de bot en main, exige autoridad nueva). Tier 4: decide la operadora.",
+      "approval": "operadora, pregunta interactiva 2026-11-03 (Aprobada, implementa); se formaliza al fusionar (SE-488)"
+    },
+    {
+      "id": "SE-502",
+      "status": "DEFERRED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Modelo formal de autorización y efectos: TLA+ mínimo de grant, efecto, STOP y reintento",
+      "evidence": "docs/specs/SE-502-formal-authorization-effects-model.spec.md",
+      "note": "Decisión de la operadora, pregunta interactiva 2026-11-09 (podas). Aplazada hasta tener SE-493, SE-496 y SE-498 implementadas y la herramienta de modelado disponible."
+    },
+    {
+      "id": "SE-503",
+      "status": "PROPOSED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Verificador real por proyecto: Launch, Doctor, Drive, Evidence y Cleanup",
+      "evidence": "docs/specs/SE-503-real-verifier-per-project.spec.md",
+      "note": "Propuesta 2 del informe The Code. Contrato por proyecto, feature-map con negativos, el generador ejecuta antes de READY, evidencia ligada a commit con autoridad SE-444 e independencia SE-476. Casos: app Android de Space en dispositivo o emulador y CLI Soul."
+    },
+    {
+      "id": "SE-504",
+      "status": "APPROVED",
+      "priority": "P0",
+      "phase": "A",
+      "title": "Savia usable: una app como la de Claude o ChatGPT, conectada a Soul y Space",
+      "evidence": "docs/specs/SE-504-savia-usable-conversacion-documentos-contexto.spec.md",
+      "note": "Aprobada por la operadora 2026-11-03 (pregunta interactiva, «Aprobada, empieza ya») con el prototipo docs/specs/assets/SE-504-prototipo.html como contrato visual; se formaliza al fusionar (SE-488). Arquitectura copiada de Claude y ChatGPT: barra superior, cajón, chat, compositor, tarjeta de permiso y visor; paleta neutra; Savia escribe primero. S1 estructura y chat real con Savia y Soul; S2 tareas, proyectos y carril de la organización; S3 dictado y adjuntos; S4 pruebas con personas.",
+      "approval": "operadora, pregunta interactiva 2026-11-03 («Aprobada, empieza ya»), con el prototipo como contrato visual; se formaliza al fusionar (SE-488)"
+    },
+    {
+      "id": "SE-505",
+      "status": "APPROVED",
+      "priority": "P0",
+      "phase": "A",
+      "title": "Puerta de comprensión: escenas confirmadas antes de la spec, prototipo antes del código",
+      "evidence": "docs/specs/SE-505-puerta-de-comprension.spec.md",
+      "note": "Origen: SE-490 construido y fusionado en verde sin ser lo pedido. Sección «Lo que he entendido» con escenas confirmadas, S0 de prototipo navegable y gate fail-closed en roadmap.sh validate.",
+      "approval": "operadora, pregunta interactiva 2026-11-03 (Puerta de comprensión obligatoria); se formaliza al fusionar (SE-488)"
+    },
+    {
+      "id": "SE-506",
+      "status": "DEFERRED",
+      "priority": "P2",
+      "phase": "A",
+      "title": "Fichas de estudio y afirmación con atribución determinista",
+      "evidence": "docs/specs/SE-506-evidence-cards-deterministic-attribution.spec.md",
+      "note": "Decisión de la operadora, pregunta interactiva 2026-11-09 (podas). Aplazada: sin dependientes y depende de SE-449, sin implementar."
+    },
+    {
+      "id": "SE-507",
+      "status": "PROPOSED",
+      "priority": "P2",
+      "phase": "A",
+      "title": "Latido declarado de los runs y un solo registro de ejecuciones",
+      "evidence": "docs/specs/SE-507-declared-run-heartbeat.spec.md",
+      "note": "Patrón de señal declarada (source, seq, ttl) y explicación de la derivación del informe Herdr (02-11). savia-runs.sh beat/finish, unknown sin latido vigente, hook opcional, lectura por el gemelo. Confirmación de escenas pendiente (SE-505)."
+    },
+    {
+      "id": "SE-508",
+      "status": "APPROVED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Guard previo para tools MCP con escritura y para WebFetch",
+      "evidence": "docs/specs/SE-508-mcp-webfetch-pretooluse-guard.spec.md",
+      "note": "Hueco G8, rutas E01, E02 y E04 del inventario de rutas de efecto (02-11). PreToolUse con catálogo de clases, desconocida = ask, merge MCP = deny, WebFetch en observe primero. DUAL_BINDING. Confirmación de escenas pendiente (SE-505).",
+      "approval": "Operadora, pregunta interactiva 2026-11-09 («Savia Viva + tokens y efectos»), con escenas confirmadas («Confirmo las escenas»); se formaliza al fusionar la PR (SE-488)"
+    },
+    {
+      "id": "SE-509",
+      "status": "PROPOSED",
+      "priority": "P2",
+      "phase": "B",
+      "title": "Programa de deuda técnica de revisión del inventario de prompts y artefactos (SE-509a..e)",
+      "evidence": "docs/specs/SE-509-review-debt-program.spec.md",
+      "note": "Enmienda 2026-11-04 (operadora): programa de deuda de revisión de 1.360 artefactos de .claude/.opencode en 5 sub-specs: a indexar (capa sobre SE-400 F1), b analizar (D1-D11, riesgo x uso), c organizar (ledger.d, borrado solo con decisión de la operadora), d planificar (lotes de 10, WIP 1, gate G21), e estructura de prompts (Fases 0-2 originales, decisiones intactas)."
+    },
+    {
+      "id": "SE-510",
+      "status": "APPROVED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Guardas sin bloqueos falsos y un despachador por evento",
+      "evidence": "docs/specs/SE-510-guardas-sin-bloqueos-falsos-despachador.spec.md",
+      "note": "Análisis Gentleman frente a Savia (2026-11-04). Corpus de órdenes legítimas con los 4 bloqueos falsos reales y su par peligroso, registro de bloqueos y tasa FP, despachador SE-253 con fallo cerrado y paridad TS/bash, presupuesto por llamada en pared y CPU.",
+      "approval": "Operadora, pregunta interactiva 2026-11-09 («Savia Viva + tokens y efectos»), con escenas confirmadas («Confirmo las escenas»); se formaliza al fusionar la PR (SE-488)"
+    },
+    {
+      "id": "SE-511",
+      "status": "IMPLEMENTING",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Contexto fijo por turno a la mitad o menos",
+      "evidence": "docs/specs/SE-511-contexto-fijo-por-turno-a-la-mitad.spec.md",
+      "note": "S1 cerrada el 2026-12-03 (medición del contexto fijo por turno, #1509; evidencia en docs/evidence/SE-511-S1-medicion.md); S2 fusionada (#1515, #1527) con el recorte aplicado tras GO de la validación D4 en Haiku y Sonnet (informe D4b); pendiente AC-3 (6.273 > 5.000 tokens, docs/evidence/SE-511-AC3-medicion.md). Prototipo S0 confirmado 2026-11-09 («Sí, pero recupera la voz»).",
+      "approval": "Operadora, pregunta interactiva 2026-11-09 («Savia Viva + tokens y efectos»), con escenas confirmadas («Confirmo las escenas»); se formaliza al fusionar la PR (SE-488); con recorte condicionado («Aprobar con recorte condicionado (Recommended)»): la medición empieza ya, el recorte espera a la validación D4 con el método de EXP-509"
+    },
+    {
+      "id": "SE-512",
+      "status": "APPROVED",
+      "priority": "P0",
+      "phase": "B",
+      "title": "Grant de política para el sprint nocturno",
+      "note": "Petición de la operadora (2026-11-05): grant firmado una vez con alcance, ventana, tope y repos; fusiona tier 1/2 con doble APPROVE sobre la cabeza exacta, main en verde antes y después y STOP ante cualquier regresión. Modo nocturno sin avisos de permiso: lo que los dispararía va a pendientes de la mañana. Va detrás de SE-488 en S23: su policy-verify usa el recibo de SE-488.",
+      "evidence": "docs/specs/SE-512-grant-de-politica-nocturno.spec.md",
+      "approval": "operadora, 2026-11-10: «SE-512, el permiso nocturno de fusión aprobado.»"
+    },
+    {
+      "id": "SE-513",
+      "status": "RETIRED",
+      "priority": "P1",
+      "phase": "C",
+      "title": "Admisión duradera de cambios de intención y comprobación previa",
+      "evidence": "docs/specs/SE-513-admision-duradera-y-comprobacion-previa.spec.md",
+      "note": "Retirada por la operadora el 2026-11-14 (pregunta interactiva, regla «conectar antes de construir»): ningún consumidor de la admisión ni de la cola SE-075 (scripts/lib/task-queue.py) en scripts, hooks, workflows ni lanzadores; ninguna pérdida de cambios de prioridad observada. Código y pruebas recuperables del historial de git. S0 (prototipo de escenas) se conserva. SE-514 S2 deja de poder apoyarse en SE-513 S1.",
+      "approval": "Operadora, pregunta interactiva 2026-11-09 («Savia Viva + tokens y efectos»), con escenas confirmadas («Confirmo las escenas»); se formaliza al fusionar la PR (SE-488)"
+    },
+    {
+      "id": "SE-514",
+      "status": "APPROVED",
+      "priority": "P1",
+      "phase": "D",
+      "title": "Atención humana: una sola cola de preguntas, con su porqué",
+      "evidence": "docs/specs/SE-514-atencion-humana-cola-unica.spec.md",
+      "note": "Savia Viva R6, candidata C2. Vista única sobre las siete fuentes de peticiones a la persona más las preguntas de agentes; el silencio deja el trabajo en espera y no aprueba nada; cada petición dice qué, por qué, alternativa, coste de aplazar y caducidad. Escenas pendientes de confirmación (SE-505).",
+      "approval": "Operadora, pregunta interactiva 2026-11-09 («Savia Viva + tokens y efectos»), con escenas confirmadas («Confirmo las escenas»); se formaliza al fusionar la PR (SE-488)"
+    },
+    {
+      "id": "SE-515",
+      "status": "APPROVED",
+      "priority": "P1",
+      "phase": "C",
+      "title": "Aprendizaje aplicado: de la lección recuperada a la obligación comprobada",
+      "evidence": "docs/specs/SE-515-aprendizaje-aplicado-obligacion-comprobada.spec.md",
+      "note": "Savia Viva R6, candidata C3. Cinco grados de garantía declarados; aplicabilidad por metadatos y no por similitud; fuerzas advisory, review_required y guarded; verificador externo al modelo por ruta. Sin almacén nuevo: campos en LP (SE-473) y enforcement estructurado en CRITERIO. Cada slice se aprueba por separado; S0 es solo lectura.",
+      "approval": "Operadora, pregunta interactiva 2026-11-09 («Savia Viva + tokens y efectos»), con escenas confirmadas («Confirmo las escenas»); se formaliza al fusionar la PR (SE-488)"
+    },
+    {
+      "id": "SE-517",
+      "status": "APPROVED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Motor de Space con suscripción ChatGPT (OAuth)",
+      "evidence": "docs/specs/SE-517-space-motor-suscripcion-chatgpt-oauth.spec.md",
+      "note": "Pregunta interactiva 2026-11-10 («Spec y prueba ya»): sustituir DeepSeek (pago por uso) por la suscripción de ChatGPT/Codex. Login por código de dispositivo en el espacio del motor, credencial solo allí, doctor sin revelar, sin respaldo silencioso, salida de red a hosts de OpenAI. Escenas pendientes de confirmación (SE-505); términos de OpenAI los confirma la operadora. Aprobada 2026-11-11 con condición: el motor es opcional y lo elige cada persona (D9, AC-18..AC-21); escena 6 y prototipo S0b pendientes de confirmar.",
+      "approval": "Operadora, pregunta interactiva 2026-11-11, con condición de alcance (motor opcional, elegido por cada persona); la spec lleva status APPROVED desde esta PR; la fusión la hace la operadora (tier 4) y queda registrada en el recibo de merge (SE-488)"
+    },
+    {
+      "id": "SE-518",
+      "status": "APPROVED",
+      "priority": "P1",
+      "phase": "D",
+      "title": "Pulse: el latido de la planta de trabajo",
+      "evidence": "docs/specs/SE-518-pulse-latido.spec.md",
+      "note": "Antiguo «reconciliador» como componente público y determinista por operador: servicio de usuario (macOS launchd, Linux systemd --user), contratos con Soul (Pulse publica, Soul habla, respaldo mínimo sin Soul), clases de error, telemetría local desde ledger de eventos, freno como ejecutor de SE-498 y volante que solo resta, instalaciones soberanas sin canal entre ellas. TO-BE C (contratos primero, núcleo en sombra, corte por efectos). Escenas E1–E10 confirmadas (E3 y E8 ajustadas a D7 y D3 y reconfirmadas); prototipo S0 pendiente; doce decisiones confirmadas por la operadora el 2026-11-13 (pregunta interactiva; D3 y D7 a la opción prudente: modo inicial «observar» y reanudar solo por CLI local o aprobación formal).",
+      "approval": "operadora, pregunta interactiva 2026-11-13; D3 y D7 a la opción prudente; se formaliza al fusionar (SE-488)"
+    },
+    {
+      "id": "SE-519",
+      "status": "PROPOSED",
+      "priority": "P2",
+      "phase": "C",
+      "title": "CVSS determinista, severidad por precondiciones y búsqueda de variantes",
+      "evidence": "docs/specs/SE-519-cvss-determinista-y-severidad-por-precondiciones.spec.md",
+      "note": "Idea aprobada por la operadora el 2026-11-12 tras la revisión de repos públicos de Anthropic. El agente pentester imprime puntuaciones CVSS calculadas por el modelo; hoy no hay calculadora y las skills llevan una tabla «simplificada» que no es CVSS. Propone cvss.py (3.1 y 4.0, verificado contra vectores de FIRST), severidad base/contexto por precondiciones con prueba y fase de variantes tras parche. Cinco slices, cada uno con su aprobación."
+    },
+    {
+      "id": "SE-520",
+      "status": "PROPOSED",
+      "priority": "P2",
+      "phase": "A",
+      "title": "Reglas de guarda en texto (anexo de SE-510)",
+      "evidence": "docs/specs/SE-520-reglas-de-guarda-en-texto.spec.md",
+      "note": "Idea aprobada por la operadora el 2026-11-12: reglas de guarda en markdown al estilo de hookify (Apache-2.0, sin copiar código) como anexo de SE-510, no como hooks nuevos. Inventario: 43 guardas bloqueantes, 7 expresables enteras como regla, 8 en parte, 28 no. Motor único determinista, fallo cerrado, sin acción allow, conjunto efectivo base ∪ local, tier 3 para toda regla. Fases F1-F3 dependen de SE-510 S1, S3 y S4. Escenas y prototipo pendientes de confirmar; preguntas abiertas Q1 (interruptores por entorno) y Q2 (reglas locales)."
+    },
+    {
+      "id": "SE-527",
+      "status": "APPROVED",
+      "priority": "P3",
+      "phase": "A",
+      "title": "Recorte de agentes sobrantes (14 de 90, en cuatro slices)",
+      "evidence": "docs/specs/SE-527-recorte-de-agentes-sobrantes.spec.md",
+      "note": "Pedida por la operadora el 2026-11-13 tras una auditoría de uso y solape. Cuatro slices S1-S4 (P1 retirar 4, P2 Coherence Court -3, P3 digests -3, P4 ayudantes -4), en serie, S4 el último. Validación con el método de SE-511 (A/B prerregistrado, regla verdict). Ahorro de mantenimiento, no de contexto (~0,4 k tokens solo en Claude Code). Todos los slices tier 4. Sin interfaz humana nueva. Los desarrolladores por lenguaje salen de la spec por decisión de la operadora (2026-11-13): son capacidad de reserva para proyectos de cliente y «sin uso en 90 días» no es señal válida para ellos.",
+      "approval": "operadora, pregunta interactiva 2026-11-13 hacia las 21:30 («Todas aprobadas con este mensaje»); se formaliza al fusionar (SE-488)"
+    },
+    {
+      "id": "SE-528",
+      "status": "APPROVED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Tres arreglos de seguridad: web, puente y cúpulas",
+      "evidence": "docs/specs/SE-528-seguridad-web-puente-cupulas.spec.md",
+      "note": "Auditoría interna 2026-11-13: saneado y sesión en la web, autenticación del puente y clave de grants. Cuatro slices S1-S4. Q1-Q3 decididas por la operadora el 2026-11-13 (corte inmediato de los canales no admitidos, modo abierto solo en bucle local, sesiones web piden el token una vez). El detalle operativo es privado. Escenas y decisiones Q4-Q6 confirmadas por la operadora el 2026-11-13 (pregunta interactiva): sin sesión por cookie recargar pide pegar el token, un acceso antiguo no admitido lleva al formulario con una línea que dice por qué, y la propuesta va por rama nueva sin el historial de la anterior. Prototipo S0 pendiente: ningún slice arranca sin su confirmación (SE-505).",
+      "approval": "operadora, pregunta interactiva 2026-11-13 («Confirmo todo como está»); se formaliza al fusionar (SE-488)"
+    },
+    {
+      "id": "SE-529",
+      "status": "PROPOSED",
+      "priority": "P2",
+      "phase": "A",
+      "title": "Compactación que conserva y reinyecta de verdad",
+      "evidence": "docs/specs/SE-529-compactacion-que-conserva-y-reinyecta.spec.md",
+      "note": "Encargo de la operadora del 2026-11-13: adoptar mejoras de compactación observadas en engram v3.7.1 (referencia pública, sin copiar código) y empezar por medir. El hook PreCompact busca decisiones con regex sobre la carga del hook (metadatos), no sobre la conversación; la reinyección lee las 20 últimas líneas del almacén sin filtro de proyecto ni tope. Slices: S0 medición (formas de carga, canal que llega al modelo, línea base), S5 redacción de privados multilínea, S1 extracción desde el transcript, S2 reinyección acotada con --max-bytes, S4 resumen guardado una vez (condicionado a S0), S3 tests con fixtures de la forma medida. Escenas y decisiones confirmadas por la operadora el 2026-11-13 (pregunta interactiva, «Confirmo todo como está»). Q1: fijada es importancia A si es ≤ 30 % del almacén, si no un umbral más estricto sin campo nuevo. Q2 (registro de la orquestadora): si OpenCode no entrega la conversación, el aviso explícito basta como paridad. Q3: PR aparte de nivel 4 sobre settings.json solo si S0.2 demuestra que el aviso no llega al modelo. Prototipo de S0 confirmado el 2026-11-14 (los textos confirmados el 2026-11-13; registro de la orquestadora). Sigue PROPOSED: la confirmación de la operadora consta solo como registro de la orquestadora (sin enlace verificable); APPROVED requiere aprobación verificable en la PR."
+    },
+    {
+      "id": "SE-530",
+      "status": "APPROVED",
+      "priority": "P2",
+      "phase": "A",
+      "title": "Hecho verificado: ningún trabajo se da por bueno por su propia palabra",
+      "evidence": "docs/specs/SE-530-hecho-verificado.spec.md",
+      "note": "Decisión de la operadora el 2026-11-13: aplicar desde ya, sin semana de medición en sombra. Estados declarado / verificado / refutado; una comprobación propuesta por el ejecutor no cuenta hasta que la aprueba la persona. S1 mide y distingue en los avisos desde el primer día (tier 1-2; hipótesis H9 prerregistrada antes de medir), S2 regla en el recibo con fallo cerrado (tier 2), S3 evento job_verified en Pulse tras fusionar SE-518 (tier 3). Escenas y decisiones 1-5 confirmadas por la operadora el 2026-11-13 (pregunta interactiva); prototipo S0 pendiente: ningún slice arranca sin su confirmación (SE-505). Spec A de la fase M6 de Labs L39.",
+      "approval": "operadora, pregunta interactiva 2026-11-13 («Confirmo todo como está»); se formaliza al fusionar (SE-488)"
+    },
+    {
+      "id": "SE-531",
+      "status": "APPROVED",
+      "priority": "P3",
+      "phase": "A",
+      "title": "Ficha de harness ejecutable: capacidades del runtime y supervisión del proceso hijo",
+      "evidence": "docs/specs/SE-531-ficha-de-harness-ejecutable.spec.md",
+      "note": "Pedida por la operadora el 2026-11-13 (spec B de tres; empieza por A y B; línea L39, fase M6). Tres slices: S1 ficha y validador con las fichas actuales (tier 2), S2 supervisión de árbol de procesos y bucle (tier 2-3, mide huérfanos antes), S3 catálogo de estaciones en el producto (tier 3, tras S1 y S2). Solo spec: ningún código se toca. Aprobada por la operadora el 2026-11-13 (pregunta interactiva, «Todas aprobadas con este mensaje»); se formaliza al fusionar (SE-488).",
+      "approval": "operadora, pregunta interactiva 2026-11-13 hacia las 21:30 («Todas aprobadas con este mensaje»); se formaliza al fusionar (SE-488)"
+    },
+    {
+      "id": "SE-532",
+      "status": "APPROVED",
+      "priority": "P3",
+      "phase": "A",
+      "title": "Catálogo de agentes con esquema, referencias comprobadas y retirada explícita (3 slices)",
+      "evidence": "docs/specs/SE-532-catalogo-de-agentes-con-esquema-y-retirada.spec.md",
+      "note": "Pedida por la operadora el 2026-11-13. Tres slices en este orden: S1 esquema de cabecera y referencias comprobadas con lista de excepciones congelada (tier 2, ANTES de SE-527, automatiza parte de su lista D2); S2 retirada explícita con lápida y lista de protegidos derivada de una marca de cabecera (pedida tier 3, calculada tier 4 por tocar .opencode/agents y protected-jobs.yaml; después de SE-527); S3 aviso de deriva del catálogo en Pulse (tier 2, después de SE-518). No duplica SE-253 (espejos): lo invoca. Solo spec: ningún agente ni configuración se toca. Aprobada por la operadora el 2026-11-13 (pregunta interactiva); escenas y decisiones 6-9 confirmadas: S2 en tier 4 sin fusión en lote, presupuesto de contexto no obligatorio ahora, SE-527 usa --retired, texto del aviso de S3 confirmado.",
+      "approval": "operadora, pregunta interactiva 2026-11-13 («Confirmo todo como está»); se formaliza al fusionar (SE-488)"
+    },
+    {
+      "id": "SE-533",
+      "status": "PROPOSED",
+      "priority": "P2",
+      "phase": "A",
+      "title": "Límites compartidos de delegación entre agentes (handoff): presupuesto por encargo, permiso cerrado por defecto y analizador arreglado (6 slices)",
+      "evidence": "docs/specs/SE-533-limites-compartidos-de-delegacion.spec.md",
+      "note": "Encargo de la orquestadora del 2026-11-14, decidido por la operadora por pregunta interactiva: redactar en PROPOSED; la condición de medir antes se cumple con una medición independiente del mismo día. Seis slices en serie: S0 medir D/C/H/R y la identidad del padre (tier 2); S1 arreglar el analizador que da PASS a ciclos, autobucles y atajos, con test real y excepciones congeladas (tier 2); S2 allowlist en los seis delegadores sin destinos y lista de lanzadores, denegado por defecto (calculado tier 4 por tocar agentes); S3 mediador en observación (tier 3 calculado: YAML de config/ y guard); S4 paso a obligatorio límite a límite con datos (tier 3); S5 lanzadores con reserva compartida (tier 2). Diseño anti-fricción: modo observación primero, ventana de 7 días sin bloqueos falsos antes de activar, solo D y el ciclo estáticos duros desde el inicio. Sin interfaz humana nueva. Encaja en L39 M6; no duplica SE-496, SE-498, SE-531 ni SE-532. Registrar el hook para Task en settings.json es decisión de la operadora (tier 4)."
+    },
+    {
+      "id": "SE-534",
+      "status": "DEFERRED",
+      "priority": "P3",
+      "phase": "C",
+      "title": "Telemetry Intelligence: fingerprint, issues y alertas (antes SE-334 duplicado)",
+      "evidence": "docs/specs/SE-534-telemetry-intelligence.spec.md; S1+S2 en main (PR #982)",
+      "note": "Renumerada desde SE-334 (había dos). Decisión de la operadora 2026-11-14: sin consumidor; no se cablea; revisar 2027-02-14 si hay errores repetidos (solo 27 fallos de despacho en 98 días). Registro necesario para el gate de planning-state; el estado lo confirma la orquestadora."
+    },
+    {
+      "id": "SE-535",
+      "status": "APPROVED",
+      "priority": "P2",
+      "phase": "D",
+      "title": "Entrada de skills externas: retirar la integración externa sin uso, las órdenes de marketplace sin implementación y un guion de experimentos sin consumidor; puerta en reserva (3 slices)",
+      "evidence": "docs/specs/SE-535-puerta-de-entrada-de-skills-externas.spec.md",
+      "note": "Encargo de la operadora del 2026-11-22 tras el estudio de un proyecto público de tutoría con agentes. Hallazgos verificados en main f58dd82ce: el instalador de la integración externa clona sin commit fijado y enlaza skills sin leerlas; las tres órdenes de marketplace no tienen implementación ni registro; SE-443 S2 se apoya en una de ellas. Decisiones de la operadora por pregunta interactiva el 2026-11-22: retirar la integración externa (D1), retirar las órdenes de marketplace (D2) y retirar scripts/memory-experiments.py, sin consumidor (D3). Sin nada que entre, la puerta no se construye y queda como diseño en reserva. Tres slices de retirada, cada uno en su PR; S1 toca settings.json. S1, S2 y S3 fusionados (#1658, #1660, #1657). Queda APPROVED: AC-5 y AC-8 no se cumplen a la letra (ver «Estado medido» en la spec).",
+      "approval": "operadora, pregunta interactiva 2026-11-22 («Aprobarla (Recommended)»); se formaliza al fusionar (SE-488)"
+    },
+    {
+      "id": "SE-536",
+      "status": "PROPOSED",
+      "priority": "P3",
+      "phase": "D",
+      "title": "Retirada del ranking de skills y de la realimentación automática de memoria (2 slices)",
+      "evidence": "docs/specs/SE-536-retirada-ranking-de-skills-y-realimentacion-de-memoria.spec.md",
+      "note": "Nace del dictamen del 2026-11-23 sobre un documento de propuestas de memoria. Fallos reproducidos en copia aislada sobre main e3687a8cd: el ranking pierde la primera entrada, no filtra la ventana de fechas, no distingue una skill rota y admite JSON inválido; nunca ha recibido un dato. La realimentación de memoria decide por palabras sueltas y está apagada desde septiembre, pero sigue registrada como hook. La operadora decidió por pregunta interactiva retirar los dos. S1 ranking; S2 realimentación, que toca settings.json. Fuera: skill-detect y memory-decay. Sigue PROPOSED: decidir el alcance no es aprobar."
+    },
+    {
+      "id": "SE-537",
+      "status": "APPROVED",
+      "priority": "P1",
+      "phase": "D",
+      "title": "Sonora conversa con la sesión de Claude de Savia (S0 + 3 slices)",
+      "evidence": "docs/specs/SE-537-sonora-conversa-con-la-sesion-de-claude.spec.md",
+      "note": "Nace de la propuesta de Sonora del 2026-11-26 y de la auditoría AS-IS sobre 4104a2bd1: Sonora transcribe pero no conversa; SE-310 elegía Ollama. Sustituye a SE-310. Pulsar para hablar, Whisper local, sesión persistente de Claude Code, Kokoro local por frases, callar la voz distinto de cancelar, prueba de egreso. Escenas confirmadas el 2026-11-26 («Sí, es eso»). Aprobada por la operadora el 2026-11-26 («Aprobar las tres»).",
+      "approval": "operadora, pregunta interactiva 2026-11-26 («Aprobar las tres»); se formaliza al fusionar (SE-488)"
+    },
+    {
+      "id": "SE-538",
+      "status": "APPROVED",
+      "priority": "P2",
+      "phase": "D",
+      "title": "Avatar 2D elegible y desactivable en Sonora (S0 + 2 slices)",
+      "evidence": "docs/specs/SE-538-sonora-avatar-2d-elegible.spec.md",
+      "note": "Cara 2D no realista, al menos dos estilos y «sin cara»; boca por amplitud del audio reproducido ligada a la época de SE-537; movimiento reducido; sin red. Cierra la D2 de SE-432: la misma cara en Space y en Sonora (decisión de la operadora del 2026-11-26). Escena confirmada el 2026-11-26. Aprobada por la operadora el 2026-11-26 («Aprobar las tres»).",
+      "approval": "operadora, pregunta interactiva 2026-11-26 («Aprobar las tres»); se formaliza al fusionar (SE-488)"
+    },
+    {
+      "id": "SE-539",
+      "status": "APPROVED",
+      "priority": "P2",
+      "phase": "D",
+      "title": "Guías web modernas para el agente de front, en copia fija y sin código (2 slices)",
+      "evidence": "docs/specs/SE-539-guias-web-modernas-para-el-agente-de-front.spec.md",
+      "note": "Nace de la petición del 2026-11-26 sobre GoogleChrome/modern-web-guidance (211 guías, Apache-2.0, commit 2b4aa13). Su skill oficial ejecuta npx @latest en cada tarea, lo que choca con SE-465 y SE-535. La operadora eligió por pregunta interactiva una copia fija solo de texto. S1: importador, copia y búsqueda local. S2: paso de consulta en frontend-developer y objetivo de navegador de Sonora; primer consumidor, SE-538 S1. Aprobada por la operadora el 2026-11-26 («Aprobar las tres»).",
+      "approval": "operadora, pregunta interactiva 2026-11-26 («Aprobar las tres»); se formaliza al fusionar (SE-488)"
+    },
+    {
+      "id": "SE-540",
+      "status": "PROPOSED",
+      "priority": "P2",
+      "phase": "D",
+      "title": "El TDD gate exige rojo antes de verde (S0 medición + 2 slices)",
+      "evidence": "docs/specs/SE-540-tdd-gate-rojo-verde.spec.md",
+      "note": "Nace del análisis de davila7/claude-code-templates del 2026-11-28 (commit 0f656c8787, MIT; su tdd-gate deriva del nuestro). Hoy tdd-gate.sh solo comprueba que exista un fichero de test, ignora las escrituras por Bash y no mira el cierre. Máquina de estados por sesión idle-test-red-green, escrituras por Bash, Stop con suite verde, interruptor .claude/tdd-gate.off que solo crea la persona y port TS con corpus de paridad. Adopción decidida por la operadora por pregunta interactiva el 2026-11-28 («Guard de solo lectura L1, tdd-gate rojo-verde, Nota de la puerta en Labs»). Sigue PROPOSED: decidir la adopción no es aprobar."
+    },
+    {
+      "id": "SE-541",
+      "status": "PROPOSED",
+      "priority": "P2",
+      "phase": "D",
+      "title": "Gate de «no cubierto» antes de responder desde las cúpulas (S0 prototipo + 2 slices)",
+      "evidence": "docs/specs/SE-541-gate-de-no-cubierto-en-las-cupulas.spec.md",
+      "note": "Nace del análisis de NVIDIA/auto-ontology del 2026-11-28 (idea check_answerable, sin adoptar el software). Hoy vault_rag devuelve siempre los k mejores sin umbral; solo avisa de identificadores literales ausentes y la abstención existe solo en la ruta M5 con asOf. Señal coverage covered/partial/not_covered determinista (nunca sobre el score RRF), regla de respuesta en knowledge-discovery-priority y medición con el banco de SE-489 (dev para elegir, test para informar). human_surface true: escenas confirmadas por la operadora el 2026-11-28, prototipo de S0 pendiente. Adopción decidida por la operadora por pregunta interactiva el 2026-11-28 («Esquema de Vaults falla cerrado, Estado certified, Gate de no cubierto»). Sigue PROPOSED."
+    },
+    {
+      "id": "SE-542",
+      "status": "PROPOSED",
+      "priority": "P0",
+      "phase": "A",
+      "title": "Egreso controlado: un agente engañado no puede sacar datos por Bash (S0 prueba + 3 slices)",
+      "evidence": "docs/specs/SE-542-egreso-controlado.spec.md",
+      "note": "Cierra el P0-2 del mapa de amenazas del 2026-11-28: 10 órdenes reproducidas (curl, python, nslookup con secretos, git push a remoto ajeno, datos en rama o título de PR, y tres fusiones por envoltorio) pasan los 8 hooks Bash. Capas: sandbox de red de Claude Code con lista estricta para los trabajadores claude -p (lo aplica la persona), guard de salida bash y TS, control de ramas, commits y PR contra lo N2+, y paridad con un solo corpus. Configuración por instalación fuera del repo. Decisión de la operadora del 2026-11-28: «Spec primero». Sigue PROPOSED."
+    },
+    {
+      "id": "SE-543",
+      "status": "PROPOSED",
+      "priority": "P2",
+      "phase": "D",
+      "title": "Avisos de dependencias ordenados por explotación real (KEV y EPSS en local) y vigía diaria en Pulse (S0 + 3 slices)",
+      "evidence": "docs/specs/SE-543-kev-epss-y-vigia-diaria-de-dependencias.spec.md",
+      "note": "Extiende SE-466. Nace del análisis de ExploitRadar del 2026-11-28 (P2 y P3) y de las decisiones de la operadora «Priorizar con KEV y EPSS» y «Vigía diaria en Pulse». Volcados públicos completos de CISA y FIRST, descargados una vez al día y cruzados en local, sin consultas por CVE; verificación de forma y coherencia porque ninguna fuente publica suma ni firma. EPSS solo ordena y KEV solo endurece el gate. Vigía por instalación con `pulse dependencias`, que avisa en `pulse inbox` solo de lo nuevo en KEV o alto; el temporizador lo instala la persona. Medido hoy: 255 avisos, ninguno en KEV, EPSS máximo 0,026. Sigue PROPOSED."
+    },
+    {
+      "id": "SE-544",
+      "status": "PROPOSED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Identidad de agentes con prueba e integridad del servidor de las cúpulas (S0 prueba + 4 slices)",
+      "evidence": "docs/specs/SE-544-identidad-de-agentes-e-integridad-mcp.spec.md",
+      "note": "Cierra P1-6 y P1-7 del mapa de amenazas del 2026-11-28. P1-7: sobres del bus firmados con ed25519 por identidad (claves que emite el lanzador, ocultas por aislar.sh) y verificados al leer; parent y steer solo del padre registrado; ningún mensaje transporta autoridad. Subagentes en el mismo proceso: guard por metadatos del harness si S0 los confirma, si no residual declarado. P1-6: savia-vaults instalado fuera del workspace desde origin/main, lanzador que verifica hash y node absoluto y no arranca si no coincide, y recompilar y comparar como prueba fuerte. Suplantación reproducida en main 16575017e. Sigue PROPOSED."
+    },
+    {
+      "id": "SE-546",
+      "status": "PROPOSED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Firma de notas de Vaults persistida y verificable, y recibo que no afirma una escritura que git no registró (S0 + 2 slices)",
+      "evidence": "docs/specs/SE-546-firma-de-notas-de-vaults-persistida-y-verificable.spec.md",
+      "note": "Ficha V-VI-2 del contraste de la tesis de ejecución verificable. write firma y tira la firma, verify busca _signature que nadie escribe (FAIL en toda nota con código 0) y el fallo de registro en git se silencia. Alinea las notas con el recibo firmado de Files (dominio versionado, keyId, registro con rotación), recibo con estado committed y verify tipado con fallo cerrado. Reproducido con test en rojo y con la CLI real en main eb5ce0fe9. Sigue PROPOSED."
+    },
+    {
+      "id": "SE-547",
+      "status": "PROPOSED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "La decisión sobre una acción del gemelo de Soul va ligada a lo que la persona vio (S0 + 2 slices)",
+      "evidence": "docs/specs/SE-547-decision-del-gemelo-ligada-a-lo-visto.spec.md",
+      "note": "Ficha S-VI-1 del contraste de la tesis de ejecución verificable. La petición de decisión solo lleva {decision}; las acciones no mutan dentro de un estado, pero tras reiniciar un gemelo ilegible los ids se reutilizan con la misma época y se aprueba otra acción (test en rojo en main eb5ce0fe9). Patrón de Space: hash visto en la petición y 409 sin efectos; ids que no se repiten tras un reinicio. Sigue PROPOSED."
+    },
+    {
+      "id": "SE-548",
+      "status": "PROPOSED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Contratos de Yema sobre las aprobaciones por fusión de PR (extensión de SE-488)",
+      "evidence": "docs/specs/SE-548-aprobar-contratos-de-yema-por-pr.spec.md",
+      "note": "Extiende SE-488: Yema aprueba contratos con el recibo de fusión de SE-488 (tipo yema-contrato) sin formato nuevo. Propio de Yema: huella completa, sustituye atómico, puerta.activo() y C-0009/C-0010; las precondiciones van antes de consumir. Núcleo de autoridad: TDD cruzado y PR que fusiona ella. Sigue PROPOSED."
+    },
+    {
+      "id": "SE-550",
+      "status": "PROPOSED",
+      "priority": "P2",
+      "phase": "A",
+      "title": "BATS Hook Tests en grupos paralelos: de piloto en sombra a check obligatorio",
+      "evidence": "docs/propuestas/SE-550-bats-hook-tests-en-grupos-paralelos.md",
+      "note": "Promover el piloto de la PR #1781: faltan FULL real y caso rojo con fijos dividido; transición en tres pasos sin dejar la cola sin informar y reversión. Cambiar el check obligatorio lo decide el operador. Sin implementar; escenas sin confirmar."
+    },
+    {
+      "id": "SE-551",
+      "status": "PROPOSED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Selector de suites e inventario de las suites que la CI de PR no ejecuta",
+      "evidence": "docs/propuestas/SE-551-selector-de-suites-e-inventario-de-suites-fuera-de-la-ci-de-pr.md",
+      "note": "Un test cambiado se ejecuta siempre; inventario de suites con dueño y paso de CI; control que falla si una suite de autoridad no corre en PR; paso explícito para workflow-hmac-check. Sin implementar; escenas sin confirmar."
+    },
+    {
+      "id": "SE-552",
+      "status": "PROPOSED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Recibos de merge-sprint fieles al veredicto independiente ligado al SHA",
+      "evidence": "docs/propuestas/SE-552-recibos-de-merge-sprint-fieles-al-veredicto-independiente.md",
+      "note": "Precondición del estudio de ejecución verificable: auditor sin red de recibos y registro de revisiones (no toca merge-sprint.sh) y diseño del estudio de correcciones posteriores. Núcleo de gobernanza: decide el operador. Sin implementar; escenas sin confirmar."
+    },
+    {
+      "id": "SE-553",
+      "status": "PROPOSED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Reglas deny de la concesión de cúpula: proponerlas, verificarlas y avisar si faltan",
+      "evidence": "docs/propuestas/SE-553-reglas-deny-de-la-concesion-de-cupula-en-la-instalacion.md",
+      "note": "La concesión diaria de cúpula solo está protegida por reglas deny de la configuración del operador: instalador y perfil las proponen con aprobación, un chequeo las verifica y el doctor avisa. Límite declarado. Sin implementar; escenas sin confirmar."
+    },
+    {
+      "id": "SE-554",
+      "status": "PROPOSED",
+      "priority": "P2",
+      "phase": "A",
+      "title": "Skills canónicas con manifiestos finos por cliente",
+      "evidence": "docs/propuestas/SE-554-skills-canonicas-con-manifiestos-finos-por-cliente.md",
+      "note": "Una fuente canónica y un manifiesto fino por cliente en vez de copias; hoy skills y comandos de .opencode son enlaces y solo los agentes son copias generadas. Declara lo que no se sabe. Sin implementar; escenas sin confirmar."
+    },
+    {
+      "id": "SE-555",
+      "status": "PROPOSED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Temporales sin restos: aviso de espacio e inodos y limpieza de copias de trabajo",
+      "evidence": "docs/propuestas/SE-555-temporales-sin-restos-aviso-de-ocupacion-y-limpieza-de-copias-de-trabajo.md",
+      "note": "Aviso temprano de espacio e inodos en arranque y doctor, y limpieza de copias de trabajo de la orquestación con barrido confirmado. Complementa la PR 1712 sin duplicarla. Sin implementar; escenas sin confirmar."
+    },
+    {
+      "id": "SE-556",
+      "status": "APPROVED",
+      "priority": "P0",
+      "phase": "A",
+      "title": "Cola de fusiones medida: espera, repeticiones de CI y puestas al día antes y después de la cadencia de 6 PR al día",
+      "evidence": "docs/propuestas/SE-556-cola-de-fusiones-medida.md",
+      "note": "Medición reproducible y informe sobre datos reales de GitHub y del registro local de fusiones; sin código de producto. Alimenta la sesión Fusiones sin cuello de botella, la delegación (#1787) y SE-488. Aprobada por la operadora el 2026-12-09.",
+      "approval": "operadora, pregunta interactiva a la orquestadora 2026-12-09; se formaliza al fusionar (SE-488)"
+    },
+    {
+      "id": "SE-557",
+      "status": "APPROVED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Coste por cadena con procedencia: recibo mínimo y experimento prerregistrado de modelos",
+      "evidence": "docs/propuestas/SE-557-coste-por-cadena-con-procedencia.md",
+      "note": "Coste desconocido nunca cuenta como cero y cada cifra lleva su procedencia, sobre scripts/csc-cadenas.py; experimento prerregistrado en Labs con decisión hacia 2026-12-16. Slice de S26. Aprobada por la operadora el 2026-12-09.",
+      "approval": "operadora, pregunta interactiva a la orquestadora 2026-12-09; se formaliza al fusionar (SE-488)"
+    },
+    {
+      "id": "SE-558",
+      "status": "PROPOSED",
+      "priority": "P2",
+      "phase": "A",
+      "title": "Higiene de las skills de seguridad: claves repetidas, identidad de hallazgo, corroboración independiente y cobertura",
+      "evidence": "docs/propuestas/SE-558-higiene-de-las-skills-de-seguridad.md",
+      "note": "Cuatro correcciones verificadas en HEAD: clave layer duplicada en tres skills, deduplicación por huella y no solo por CWE, coincidencia escáner-LLM no es corroboración, herramienta ausente distinta de sin hallazgos. Slice de S27. Sin implementar."
+    },
+    {
+      "id": "SE-559",
+      "status": "APPROVED",
+      "priority": "P2",
+      "phase": "A",
+      "title": "Detección de Pulse medida y fallos de parada probados",
+      "evidence": "docs/propuestas/SE-559-deteccion-de-pulse-medida-y-fallos-de-parada-probados.md",
+      "note": "Latencia real de detección de Pulse con agregados de sus registros y mapeo de la matriz de fallos contra tests de SE-498 y SE-518, máximo 3 tests nuevos. No reabre SE-493 ni SE-513, sin escucha de red. Slice de S23. Sin implementar.",
+      "approval": "Operadora, 2026-12-09, pregunta interactiva a la orquestadora"
+    },
+    {
+      "id": "SE-560",
+      "status": "APPROVED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Golden set de revisoras: hallazgos P0/P1 congelados como casos y un harness que mide cada cambio de modelo o de prompt",
+      "evidence": "docs/propuestas/SE-560-golden-set-de-revisoras.md",
+      "note": "Casos congelados con conjunto de control y harness de una orden con recall por clase y falsas alarmas ponderadas por el coste del error. Sin implementar.",
+      "approval": "operadora, decisión por pregunta interactiva a la orquestadora, 2026-12-09"
+    },
+    {
+      "id": "SE-561",
+      "status": "PROPOSED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Modo sombra para gates nuevos: registrar lo que habría bloqueado, con caducidad obligatoria y promoción aprobada",
+      "evidence": "docs/propuestas/SE-561-modo-sombra-para-gates-nuevos.md",
+      "note": "Gates nuevos no críticos entran registrando sin bloquear, con caducidad obligatoria; los P0 de seguridad nunca. Reutiliza el registro de SE-510 y el principio de BATS sombra. Sin implementar; escenas sin confirmar."
+    },
+    {
+      "id": "SE-562",
+      "status": "PROPOSED",
+      "priority": "P1",
+      "phase": "A",
+      "title": "Relevo de orquestación como capacidad pública: cadenas, relevo, vigía y protocolo nocturno configurables por operador",
+      "evidence": "docs/propuestas/SE-562-relevo-de-orquestacion-generalizado.md",
+      "note": "Versiona y parametriza el tooling local de orquestación (8 slices, bats multioperador, migración por sombra y corte con reversión). Cierra 9 brechas conocidas; el fusionador local sin grant queda fuera. Sin implementar."
+    },
+    {
+      "id": "SE-563",
+      "status": "PROPOSED",
+      "priority": "P2",
+      "phase": "A",
+      "title": "Cobertura entre el encargo y sus observaciones: piloto local de conciliación con denominador previo al lanzamiento (SAT A)",
+      "evidence": "docs/propuestas/SE-563-cobertura-encargo-observaciones-piloto.md",
+      "note": "Piloto falsable con fixtures sintéticos; B0 baseline honesto, B2 corrección de orden, B1 conciliación. NO_GO si el baseline ya lo resuelve. Sin plataforma nueva. Sin implementar."
+    },
+    {
+      "id": "SE-564",
+      "status": "PROPOSED",
+      "priority": "P3",
+      "phase": "A",
+      "title": "Contabilidad de consumo por intento entre fuentes sin doble conteo, condicionada a SE-563 (SAT B)",
+      "evidence": "docs/propuestas/SE-564-contabilidad-de-consumo-por-intento-multifuente.md",
+      "note": "24 fixtures selladas; no conciliable si faltan identidades fiables; no sustituye SE-557 P2. Condicionada a SE-563. Sin implementar."
+    },
+    {
+      "id": "SE-565",
+      "status": "PROPOSED",
+      "priority": "P2",
+      "phase": "B",
+      "title": "Delta a SE-439: la aplicación local como objeto de Space, con un primer caso acotado (SARA)",
+      "evidence": "docs/propuestas/SE-565-delta-se439-aplicacion-local-como-objeto-de-space.md",
+      "note": "Deltas a SE-439/432/434/436/435 y dependencia de SE-446; caso A/B/C pendiente de la operadora; sin runtime universal ni remoto. L4. Sin implementar."
+    },
+    {
+      "id": "SE-566",
+      "status": "PROPOSED",
+      "priority": "P1",
+      "phase": "B",
+      "title": "Sonora: voz regional local con benchmark reproducible, perfiles elegibles y reversibles, sin sustitución silenciosa",
+      "evidence": "docs/propuestas/SE-566-sonora-tts-regional-benchmark-y-perfiles-locales.md",
+      "note": "Benchmark local con el guion de la operadora, manifiesto por hash y adaptador opt-in; sin descargas ni fallback. Sin implementar."
+    },
+    {
+      "id": "SE-567",
+      "status": "PROPOSED",
+      "priority": "P1",
+      "phase": "B",
+      "title": "Delta a SE-537: cola de voz acotada, síntesis y reproducción solapadas, y realización oral fiel al texto",
+      "evidence": "docs/propuestas/SE-567-delta-se537-cola-acotada-y-realizacion-oral.md",
+      "note": "No modifica SE-537. Cola por segundos, descarte por época, trazas de audio audible y normalización oral anclada al texto canónico. Sin implementar."
+    },
+    {
+      "id": "SE-568",
+      "status": "PROPOSED",
+      "priority": "P1",
+      "phase": "B",
+      "title": "Sonora Studio: producción local de un diálogo a dos voces por clips, con el guion existente y regeneración selectiva",
+      "evidence": "docs/propuestas/SE-568-sonora-studio-dialogo-local-por-clips.md",
+      "note": "Importa el guion tal cual, render por clips, regeneración selectiva y manifiesto; no resucita SE-310. Sin implementar."
+    },
+    {
+      "id": "SE-569",
+      "status": "PROPOSED",
+      "priority": "P2",
+      "phase": "C",
+      "title": "Sonora manos libres: captura local opt-in, endpointing conservador y arbitraje de turnos, con pulsar-para-hablar por defecto",
+      "evidence": "docs/propuestas/SE-569-sonora-manos-libres-local-y-arbitraje-de-turnos.md",
+      "note": "Posterior a SE-566..568 y a decisión sobre captura continua; la voz nunca es autoridad. Sin implementar."
+    },
+    {
+      "id": "SE-570",
+      "status": "PROPOSED",
+      "priority": "P2",
+      "phase": "B",
+      "title": "Delta a SE-459 y SE-446: ciclo de vida y procedencia de las solicitudes de decisión humana, empezando por un inventario",
+      "evidence": "docs/propuestas/SE-570-delta-se459-se446-ciclo-de-vida-de-solicitudes-de-decision.md",
+      "note": "De OpenWorker solo sobrevive esta línea; S0 inventaría y NO_GO si no hay decisiones perdidas. La recuperación durable ya la cubre SE-396. Sin implementar."
+    },
+    {
+      "id": "SE-571",
+      "status": "PROPOSED",
+      "priority": "P3",
+      "phase": "A",
+      "title": "EDVC F0-F2: evaluación en Labs de una vista visual navegable frente a Mermaid sobre la proyección de SAM",
+      "evidence": "docs/propuestas/SE-571-edvc-f0-f2-evaluacion-de-comunicacion-visual-por-evidencia.md",
+      "note": "Experimento preregistrado, local y sintético; sin instalar Archify; REJECT es resultado válido. Sin implementar."
+    },
+    {
+      "id": "SE-572",
+      "status": "PROPOSED",
+      "priority": "P3",
+      "phase": "A",
+      "title": "Delta a SE-506: afirmaciones cuantitativas verificables con recibo, condicionado a reactivar SE-506",
+      "evidence": "docs/propuestas/SE-572-delta-se506-afirmaciones-cuantitativas-verificables.md",
+      "note": "Solo cifras medidas con recibo en informes de Labs; no reactiva SE-506 ni crea gate global. Sin implementar."
+    },
+    {
+      "id": "SE-573",
+      "status": "PROPOSED",
+      "priority": "P2",
+      "phase": "A",
+      "title": "Viabilidad local de Nemotron Decision como backend experimental de decisión: prueba soberana, reproducible y comparada con reglas y Qwen",
+      "evidence": "docs/propuestas/SE-573-viabilidad-local-de-nemotron-decision-como-backend-experimental.md",
+      "note": "Única novedad adoptable del informe Decision Engine (el resto duplica SE-401, SE-392/393, SPEC-163, SE-511). Dos slices; S2 exige aprobación de adquisición. Inferencia local, sin integración. Sin implementar."
+    },
+    {
+      "id": "SE-576",
+      "status": "APPROVED",
+      "priority": "P1",
+      "phase": "A",
+      "approval": "Operadora 2026-12-24, preguntas interactivas: «Sí, construirlo» (solo S1, apagado de fábrica)",
+      "title": "Cortex como memoria de Savia",
+      "evidence": "docs/specs/SE-576-cortex-memoria-de-savia.spec.md",
+      "note": "APPROVED solo para S1 (2026-12-24): escenas, D2 = N1 y prototipo confirmados («Sí, construirlo»). S1 construido y apagado de fábrica, con los hooks en el repositorio y su registro en parche, sin aplicar; falta la prueba del móvil. «Recuerda que…» construido por decisión del 2026-12-24: solo abre la pregunta. Una tarea programada no se distingue y su pregunta queda sin contestar. S2 a S5 sin aprobar."
     }
   ],
   "route": {

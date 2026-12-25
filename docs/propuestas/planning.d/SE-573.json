@@ -1,9 +1,0 @@
-{
-  "id": "SE-573",
-  "status": "PROPOSED",
-  "priority": "P2",
-  "phase": "A",
-  "title": "Viabilidad local de Nemotron Decision como backend experimental de decisión: prueba soberana, reproducible y comparada con reglas y Qwen",
-  "evidence": "docs/propuestas/SE-573-viabilidad-local-de-nemotron-decision-como-backend-experimental.md",
-  "note": "Única novedad adoptable del informe Decision Engine (el resto duplica SE-401, SE-392/393, SPEC-163, SE-511). Dos slices; S2 exige aprobación de adquisición. Inferencia local, sin integración. Sin implementar."
-}

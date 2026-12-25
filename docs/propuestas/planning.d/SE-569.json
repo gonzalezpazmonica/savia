@@ -1,9 +1,0 @@
-{
-  "id": "SE-569",
-  "status": "PROPOSED",
-  "priority": "P2",
-  "phase": "C",
-  "title": "Sonora manos libres: captura local opt-in, endpointing conservador y arbitraje de turnos, con pulsar-para-hablar por defecto",
-  "evidence": "docs/propuestas/SE-569-sonora-manos-libres-local-y-arbitraje-de-turnos.md",
-  "note": "Posterior a SE-566..568 y a decisión sobre captura continua; la voz nunca es autoridad. Sin implementar."
-}

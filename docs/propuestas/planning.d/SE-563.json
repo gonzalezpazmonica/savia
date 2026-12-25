@@ -1,9 +1,0 @@
-{
-  "id": "SE-563",
-  "status": "PROPOSED",
-  "priority": "P2",
-  "phase": "A",
-  "title": "Cobertura entre el encargo y sus observaciones: piloto local de conciliación con denominador previo al lanzamiento (SAT A)",
-  "evidence": "docs/propuestas/SE-563-cobertura-encargo-observaciones-piloto.md",
-  "note": "Piloto falsable con fixtures sintéticos; B0 baseline honesto, B2 corrección de orden, B1 conciliación. NO_GO si el baseline ya lo resuelve. Sin plataforma nueva. Sin implementar."
-}

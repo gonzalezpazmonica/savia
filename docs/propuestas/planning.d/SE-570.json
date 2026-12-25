@@ -1,9 +1,0 @@
-{
-  "id": "SE-570",
-  "status": "PROPOSED",
-  "priority": "P2",
-  "phase": "B",
-  "title": "Delta a SE-459 y SE-446: ciclo de vida y procedencia de las solicitudes de decisión humana, empezando por un inventario",
-  "evidence": "docs/propuestas/SE-570-delta-se459-se446-ciclo-de-vida-de-solicitudes-de-decision.md",
-  "note": "De OpenWorker solo sobrevive esta línea; S0 inventaría y NO_GO si no hay decisiones perdidas. La recuperación durable ya la cubre SE-396. Sin implementar."
-}

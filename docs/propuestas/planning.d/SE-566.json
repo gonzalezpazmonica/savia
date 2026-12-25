@@ -1,9 +1,0 @@
-{
-  "id": "SE-566",
-  "status": "PROPOSED",
-  "priority": "P1",
-  "phase": "B",
-  "title": "Sonora: voz regional local con benchmark reproducible, perfiles elegibles y reversibles, sin sustitución silenciosa",
-  "evidence": "docs/propuestas/SE-566-sonora-tts-regional-benchmark-y-perfiles-locales.md",
-  "note": "Benchmark local con el guion de la operadora, manifiesto por hash y adaptador opt-in; sin descargas ni fallback. Sin implementar."
-}

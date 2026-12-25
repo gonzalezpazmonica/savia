@@ -1,9 +1,0 @@
-{
-  "id": "SE-506",
-  "status": "DEFERRED",
-  "priority": "P2",
-  "phase": "A",
-  "title": "Fichas de estudio y afirmación con atribución determinista",
-  "evidence": "docs/specs/SE-506-evidence-cards-deterministic-attribution.spec.md",
-  "note": "Decisión de la operadora, pregunta interactiva 2026-11-09 (podas). Aplazada: sin dependientes y depende de SE-449, sin implementar."
-}

@@ -1,9 +1,0 @@
-{
-  "id": "SE-568",
-  "status": "PROPOSED",
-  "priority": "P1",
-  "phase": "B",
-  "title": "Sonora Studio: producción local de un diálogo a dos voces por clips, con el guion existente y regeneración selectiva",
-  "evidence": "docs/propuestas/SE-568-sonora-studio-dialogo-local-por-clips.md",
-  "note": "Importa el guion tal cual, render por clips, regeneración selectiva y manifiesto; no resucita SE-310. Sin implementar."
-}
