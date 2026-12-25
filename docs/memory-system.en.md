@@ -203,6 +203,9 @@ Rules:
 - **Fail-safe**: an entry without `--origin` or a trusted source is classified `untrusted`. NEVER `owner` by default.
 - **Turn taint**: after a network tool (webfetch, curl, git fetch...), subsequent entries in the turn degrade to `untrusted` (hook `memory-origin-gate.sh`).
 - **Consolidation**: `memory-store.sh consolidate` excludes `untrusted`/`system` from promotion (`--dry-run` to preview). Excluding is not deleting: excluded entries, and legacy ones without an `origin` field, move to `output/.memory-store-quarantine.jsonl` and stay recoverable. A recalled entry never promotes its own trust level.
+- **No promotion on re-save**: content identical to one already recorded (store or quarantine) with a lower class keeps that class; only `--source user:explicit` raises it. Rewritten text counts as a new assertion.
+- **Network without hook**: `tool:WebFetch`, `tool:WebSearch` and `tool:web-research` are classified `untrusted`.
+- **Distill**: `memory-consolidate.sh distill` only groups `owner`/`agent` entries.
 - **Search filter**: `memory-store.sh search "..." --min-origin owner|agent|untrusted`.
 - **Audit**: `memory-store.sh audit-origins` reports the origin distribution.
 

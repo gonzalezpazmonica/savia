@@ -471,6 +471,50 @@ active_on() {
   [ "$status" -eq 0 ]
 }
 
+@test "SE-392 register tras claim completa nido, tarea y worktree sin duplicar la reserva" {
+  bash "$REGISTRY" claim --branch rama --session a
+  run bash "$REGISTRY" register --session a --nido nido1 --branch rama --task "tarea 1" --worktree /tmp/wt1
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$SAVIA_DIR/active-sessions.jsonl")" -eq 1 ]
+  [ "$(field a nido)" = "nido1" ]
+  [ "$(field a task)" = "tarea 1" ]
+  [ "$(field a worktree)" = "/tmp/wt1" ]
+  [ "$(field a branch)" = "rama" ]
+  [ "$(field a focal_state_path)" = "$TEST_HOME/.savia/focal-state/nido1.json" ]
+  run bash "$REGISTRY" claim --branch rama --session b
+  [ "$status" -eq 1 ]
+}
+
+@test "SE-392 register repetido no pisa datos ya guardados" {
+  bash "$REGISTRY" register --session a --nido n1 --branch rama --task t1 --worktree /tmp/wt1
+  bash "$REGISTRY" register --session a --nido n2 --branch otra --task t2 --worktree /tmp/wt2
+  [ "$(field a nido)" = "n1" ]
+  [ "$(field a branch)" = "rama" ]
+  [ "$(field a task)" = "t1" ]
+  [ "$(field a worktree)" = "/tmp/wt1" ]
+  [ "$(field a focal_state_path)" = "$TEST_HOME/.savia/focal-state/n1.json" ]
+}
+
+@test "SE-392 register con rama no quita la reserva hecha antes por otra sesión" {
+  bash "$REGISTRY" register --session a --nido na
+  run bash "$REGISTRY" claim --branch rama --session b
+  [ "$status" -eq 0 ]
+  run bash "$REGISTRY" register --session a --branch rama
+  [ "$status" -eq 0 ]
+  run bash "$REGISTRY" claim --branch rama --session b
+  [ "$status" -eq 0 ]
+  run bash "$REGISTRY" claim --branch rama --session a
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"claimed by session 'b'"* ]]
+  [ "$(active_on rama)" = "b" ]
+}
+
+@test "SE-392 el protocolo dice que register también necesita python3" {
+  run grep -E '`python3` es necesario para .*`register`' \
+    "$BATS_TEST_DIRNAME/../docs/rules/domain/parallel-session-protocol.md"
+  [ "$status" -eq 0 ]
+}
+
 @test "SE-392 con el cerrojo ocupado claim falla cerrado y no escribe" {
   local holder
   flock "$SAVIA_DIR/active-sessions.lock" sleep 25 3>&- & holder=$!

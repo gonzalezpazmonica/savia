@@ -9,6 +9,8 @@ setup() {
   ADAPTER="$REPO_ROOT/scripts/cortex-memory.py"
   export HOME="$BATS_TEST_TMPDIR/home"
   export CLAUDE_CODE_ENTRYPOINT=cli CLAUDE_CODE_SESSION_ATTENDED=1
+  # El adaptador dice la fecha en hora local; el Cortex sintético la fija a las 12:00Z.
+  export TZ=UTC
   unset CLAUDE_JOB_DIR
   export CLAUDE_CODE_EXECPATH="/opt/claude/versions/2.1.354"
   unset AI_AGENT
@@ -129,6 +131,13 @@ PY
   [[ "$output" == *"1. «$TEXTO»."* ]]
   [[ "$output" == *"Lo aprobaste el 24 de diciembre."* ]]
   [[ "$output" == *'"block"'* ]]
+}
+
+@test "AC-4: la fecha de aprobación se dice en la hora local de quien pregunta" {
+  ciclo s1 u1 Guardar "$TEXTO"
+  export TZ=Pacific/Auckland # UTC+13: las 12:00Z del 24 ya son del 25
+  lista
+  [[ "$output" == *"Lo aprobaste el 25 de diciembre."* ]]
 }
 
 @test "AC-2 negativo: no guardar, ahora no, sin respuesta y tiempo agotado no escriben" {
