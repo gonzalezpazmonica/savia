@@ -83,11 +83,15 @@ def tokens_of(s):
             glob = glob or "*" in value or "?" in value or "[" in value
         elif kind in ("single", "double", "escaped", "var"):
             quoted = True
+            # Sin comillas, bash parte en palabras y expande el valor de $HOME y $PWD.
+            glob = glob or (kind == "var" and value != "$")
             if kind in ("double", "var"):
                 value = UNQUOTE.sub(lambda u: u.group(1) or "/" + u.group(2), value)
             parts.append(value)
         else:
-            if kind == "redir" and not quoted and "".join(parts).isdigit():
+            if value == "(" and s[i:i + 1] == "(":  # aritmética: las comillas simples no protegen
+                raise Unreadable("«((», que ejecuta sustituciones entre comillas. Separa los paréntesis: «( (».")
+            if kind == "redir" and not quoted and re.fullmatch(r"[0-9]{1,3}", "".join(parts)):
                 parts.clear()  # descriptor: `2>`
             flush()
             if kind in ("redir", "op"):
@@ -105,15 +109,17 @@ ANY_OPTION = set("""ls cat head tail wc grep egrep fgrep cut tr nl paste comm re
 
 class Options:
     """Opciones de consulta conocidas. `short`: letras sin valor; `valued`: letras cuyo
-    valor puede ir pegado; `long`: largas, exactas (sin abreviar)."""
+    valor puede ir pegado; `long`: largas, exactas (sin abreviar); `alone`: regex de las
+    opciones que solo valen escritas así, sin agrupar."""
 
-    def __init__(self, short="", long="", valued=""):
+    def __init__(self, short="", long="", valued="", alone=r"(?!)"):
         self.short, self.valued, self.long = set(short), set(valued), set(long.split())
+        self.alone = re.compile(alone)
 
     def check(self, label, args):
         for word in args:
             a = word[1]
-            if not a.startswith("-") or a in ("-", "--"):
+            if not a.startswith("-") or a in ("-", "--") or self.alone.fullmatch(a):
                 continue
             if a.startswith("--"):
                 known = a[2:].partition("=")[0] in self.long
@@ -204,7 +210,8 @@ SIMPLE = {
         before-context context max-count max-depth only-matching with-filename no-filename no-heading
         heading multiline pcre2 sort sortr json stats color column vimgrep trim replace regexp file""",
                   "eEfgtTABCmMjrd"),
-    "tree": Options("adfhsDpugiNFC", "dirsfirst noreport gitignore prune", "LIP"),
+    # tree no toma el valor pegado: en «-Lo 2 F» lee «o» y escribe en F.
+    "tree": Options("adfhsDpugiNFC", "dirsfirst noreport gitignore prune", alone=r"-L[0-9]*|-I|-P"),
     "file": Options("bihL", "brief mime mime-type mime-encoding dereference"),
 }
 FIND = set("""-name -iname -path -ipath -type -maxdepth -mindepth -size -mtime -mmin -ctime -cmin
@@ -240,11 +247,22 @@ def no_glob(label, args):
                          "o antepón la carpeta (./*)." % (text[:60], label))
 
 
+def fixed_count(label, args):
+    """Donde un argumento de más cambia lo que se hace, nada que bash expanda."""
+    for _, text, glob in args:
+        if glob:
+            raise Denied("«%s» en «%s» puede expandirse a varios argumentos. Escribe el valor literal entre "
+                         "comillas." % (text[:60], label))
+
+
 def git(args, segment):
     words = [w[1] for w in args]
     k = 0
     while words[k:] and words[k] in ("-C", "--no-pager", "-P", "--no-optional-locks"):
-        k += 2 if words[k] == "-C" else 1
+        if words[k] == "-C":
+            fixed_count("git -C", args[k + 1:k + 2])
+            k += 1
+        k += 1
     if not words[k:]:
         raise outside(segment)
     sub, rest, tail = words[k], args[k + 1:], words[k + 1:]
@@ -256,6 +274,7 @@ def git(args, segment):
     if sub in GIT_FORMS and tail and tail[0] in GIT_FORMS[sub]:
         return GIT_FORMS[sub][tail[0]].check(label, rest[1:])
     if sub == "reflog" and not {"expire", "delete", "drop", "write"} & set(tail):
+        fixed_count(label, rest)
         return HISTORY.check(label, rest)
     # Sin «=», --sort y --format se tragan el argumento siguiente, aunque sea --list.
     if sub in ("branch", "tag") and not {"--sort", "--format"} & set(tail):
@@ -321,10 +340,12 @@ def judge_order(words):
                 and not any(a.startswith("-") for a in texts[2:])):
             raise outside(segment, "De sed solo pasa imprimir líneas. Usa sed -n 'N,Mp' fichero.")
     elif name == "uniq":
+        fixed_count(name, args)
         Options("cdui").check(name, args)
         if "--" in texts or len([a for a in texts if a == "-" or not a.startswith("-")]) > 1:
             raise outside(segment, "El segundo fichero de uniq es de salida. Usa uniq con uno solo.")
     else:  # date
+        fixed_count(name, args)
         Options("uRI", "date utc iso-8601 rfc-3339 rfc-email reference", "dIr").check(name, args)
         for j, a in enumerate(texts):
             if not a.startswith(("-", "+")) and not (j and texts[j - 1] in ("-d", "--date", "-r", "--reference")):

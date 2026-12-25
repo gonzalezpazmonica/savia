@@ -183,7 +183,8 @@ Sustituye, para `Bash`, al enfoque de lista de órdenes prohibidas del §Diseño
 `scripts/lib/readonly_command_judge.py` bloquea por defecto. Una línea pasa solo si **cada** orden que contiene está en la lista, con opciones conocidas como de consulta.
 
 - **Gramática admitida:** palabras literales, comillas simples y dobles, `$HOME`, `$PWD`, `;`, saltos de línea, `&&`, `||`, `|`, paréntesis de agrupación, comentarios, redirecciones a `/dev/null` o entre descriptores, entrada con `<` y `<<<`.
-- **Bloquea siempre:** sustituciones, otras variables y asignaciones, `$'…'`, llaves (salvo `@{…}`), heredocs, `eval`, `source`, funciones, alias, estructuras de control, `&`, envoltorios (`sudo`, `env`, `timeout`, `xargs`, `time`, `command`…), intérpretes con código o con guion, rutas en el nombre de la orden, redirección a fichero, entrada vacía o que no se puede trocear.
+- **Argumentos:** `uniq`, `date`, `git reflog` y el valor de `git -C` no admiten comodines ni `$HOME`/`$PWD` sin comillas, porque la expansión cambia cuántos argumentos hay. `tree` solo admite `-L`, `-I` y `-P` sueltas (`-L` también con dígitos).
+- **Bloquea siempre:** `((` (bash lo lee como aritmética y ejecuta las sustituciones entre comillas simples; la agrupación se escribe `( (`), sustituciones, otras variables y asignaciones, `$'…'`, llaves (salvo `@{…}`), heredocs, `eval`, `source`, funciones, alias, estructuras de control, `&`, envoltorios (`sudo`, `env`, `timeout`, `xargs`, `time`, `command`…), intérpretes con código o con guion, rutas en el nombre de la orden, redirección a fichero, entrada vacía o que no se puede trocear.
 
 ### Qué pasa
 
@@ -209,6 +210,7 @@ Una entrada en el juez, su caso que pasa y sus casos negativos en `tests/test-se
 
 ### Límites
 
+- **Pendiente de parche en el hook:** `permission-mode-gate.sh` aún pasa antes un filtro antiguo por líneas que bloquea consultas de la lista: `git merge-base`, `git stash list`, `git stash show`, `gh pr view 12 2>/dev/null | head` y, en general, redirecciones a `/dev/null` u órdenes con «install» fuera de su lista de excepciones.
 - **No es un aislamiento.** Juzga el texto de la orden; no ejecuta ni vigila procesos.
 - **La configuración ya existente manda.** Alias y funciones del perfil de shell, `PATH`, variables de entorno y la configuración de git, gh o rg de la máquina o del repositorio consultado pueden hacer que una consulta de la lista ejecute un programa. La sesión no puede crearlas desde `Bash`, pero no se comprueban. No usar este modo como defensa frente a un repositorio no fiable.
 - `git status` puede refrescar el índice; las consultas de `gh` y `git remote show` usan la red.
