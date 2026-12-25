@@ -97,6 +97,7 @@ prune pull push range-diff read-tree rebase reflog remote repack replace reset
 restore rev-list rev-parse revert rm shortlog show show-branch show-ref
 sparse-checkout stash status submodule switch symbolic-ref tag update-index
 update-ref var verify-commit verify-tag version whatchanged worktree write-tree
+merge-file merge-tree patch-id
 """.split())
 
 
@@ -213,8 +214,11 @@ def _read_dollar(s, i, segs):
     return i + 1
 
 
-def lex(s):
+def lex(s, spans=None):
+    """`spans` (lista, opcional): recibe (inicio, fin) de cada token ("word", …), en orden, y activa el modo
+    estricto: `$'…'` y `$"…"` sin comillas, que este lexer no descompone como bash, son ParseError."""
     tokens, segs = [], []
+    start = 0
     has_word = quoted = False
     heredocs = []        # holders pendientes de cuerpo
     want_delim = None    # quitar_tabs si la próxima palabra es delimitador
@@ -237,10 +241,14 @@ def lex(s):
                 want_delim = None
             else:
                 tokens.append(("word", merged))
+                if spans is not None:
+                    spans.append((start, i))
         segs, has_word, quoted = [], False, False
 
     while i < n:
         c = s[i]
+        if not has_word:
+            start = i
         if c == "\\":
             if s[i + 1:i + 2] == "\n":
                 i += 2
@@ -291,6 +299,8 @@ def lex(s):
                 segs.append(("lit", "".join(buf)))
             continue
         if c == "$":
+            if spans is not None and s[i + 1:i + 2] in ("'", '"'):
+                raise ParseError("comilla $' o $\" no descompuesta")
             has_word = True
             i = _read_dollar(s, i, segs)
             continue
