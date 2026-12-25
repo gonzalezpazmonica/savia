@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # Auditoría externa de bucles y límites (Codex, 2026-12-11): P1 recursión, DOD, repeat-guard; P2 DOD/quality-gate.
 # Cada test usa la entrada exacta de la reproducción de la auditoría. Todo en directorios temporales.
+# Ref: docs/specs/SPEC-RECURSION-GUARD.spec.md, docs/specs/SE-445-autonomous-execution-safeguards.spec.md
 
 setup() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
@@ -149,6 +150,30 @@ mk_repo() {
   git -C "$FIX/w" init -q -b agent/x
   run bash -c "CLAUDE_PROJECT_DIR='$FIX/w' bash '$HOOKS/repeat-tool-guard.sh'" <<< '{"hook_event_name":"PreToolUse","session_id":"s","tool_name":"Read","tool_input":{}}'
   [ "$status" -eq 2 ]
+}
+
+# ── Límites y modo estricto de los hooks probados ────────────────────────────
+@test "los hooks probados declaran modo estricto" {
+  local h
+  for h in recursion-guard stop-dod-gate stop-quality-gate repeat-tool-guard; do
+    grep -q '^set -uo pipefail' "$HOOKS/$h.sh"
+  done
+}
+
+@test "boundary recursion: la profundidad igual al tope bloquea y una menos pasa" {
+  export SAVIA_LOOP_MAX_DEPTH=2 SAVIA_LOOP_CONTEXT="overnight-sprint:2"
+  run bash "$HOOKS/recursion-guard.sh" <<< '{"tool_name":"Agent","tool_input":{"description":"fix a test"}}'
+  [ "$status" -eq 2 ]
+  export SAVIA_LOOP_CONTEXT="overnight-sprint:1"
+  run bash "$HOOKS/recursion-guard.sh" <<< '{"tool_name":"Agent","tool_input":{"description":"fix a test"}}'
+  [ "$status" -eq 0 ]
+}
+
+@test "error repeat: con entrada empty el wrapper bloquea en modo autónomo" {
+  git init -q -b agent/x "$FIX/e"
+  run bash -c "CLAUDE_PROJECT_DIR='$FIX/e' bash '$HOOKS/repeat-tool-guard.sh' </dev/null"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"entrada vacia"* ]]
 }
 
 # ── Changelog (revisión r1, P2-1) ───────────────────────────────────────────
