@@ -17,6 +17,7 @@ Savia puede recordar reglas de tu trabajo entre una conversación y otra. **Vien
 - No usa los recuerdos por su cuenta al empezar una conversación.
 - No entiende «olvida el 2».
 - No pregunta en `claude -p`, en subagentes ni en sesiones en segundo plano.
+- Con una versión de Claude Code sin comprobar no guarda ni enseña nada; te lo dice una vez en cada conversación.
 - No distingue una tarea programada de un mensaje tuyo: puede dejarte una pregunta esperando, que no guarda nada si no la contestas.
 
 ## Qué no debes esperar de ella
@@ -27,32 +28,47 @@ Savia puede recordar reglas de tu trabajo entre una conversación y otra. **Vien
 
 ## Apagarla
 
-Escribe **apaga la memoria**. Lo guardado no se borra.
+Escribe **apaga la memoria**. Lo guardado no se borra. También vale si en la caja del terminal se ha quedado delante la frase anterior, como en «¿qué recuerdas?apaga la memoria».
 
 ## Prueba de cinco minutos desde el móvil
 
+Usa solo frases inventadas.
+
 **Antes (quien la prepara, en el ordenador, una sola vez):**
 
-1. En la copia de Savia que se vaya a probar, registrar en `.claude/settings.json` los cuatro hooks `cortex-memory-*`: ya vienen en la rama, sin registrar. El parche del registro se entrega aparte.
-2. `python3 scripts/cortex-memory.py on` y luego `python3 scripts/cortex-memory.py status`: tiene que decir «encendida» y «Cortex: responde». La versión de Claude Code solo se comprueba dentro de una sesión: si es otra distinta de 2.1.354, los hooks no hacen nada.
-3. Abrir una sesión nueva de Claude Code en el terminal, llamarla «prueba memoria» y activar el control remoto.
+1. Hacer una copia aparte de Savia y registrar en su `.claude/settings.json` los cuatro hooks `cortex-memory-*`: ya vienen en la rama, sin registrar. El parche del registro se entrega aparte. La Savia de diario no se toca.
+2. Desde una sesión de Claude Code dentro de esa copia: `python3 scripts/cortex-memory.py on` y `python3 scripts/cortex-memory.py status`. Tiene que decir «Memoria: encendida en la configuración», «comprobada» y «Cortex: responde».
+3. En esa misma sesión, dejar tres frases pendientes, una orden por frase: `python3 scripts/cortex-memory.py propose --texto "Regla inventada uno" --origen "un ejemplo inventado"` (y lo mismo con «dos» y «tres»).
+4. Abrir en el ordenador, en un terminal y dentro de la copia, una sesión **nueva** con control remoto llamada «prueba memoria». El ordenador se queda encendido.
 
-**Tú, en la app del móvil:**
+**Tú, en la app del móvil.** Abre la sesión «prueba memoria». Las frases son ejemplos para que no tengas que inventarlas.
 
-| Paso | Qué haces | Va bien si |
+| Paso | Frase de ejemplo | Debes ver |
 |---|---|---|
-| 1 | Escribes: «Deja pendiente para la memoria: las actas inventadas se cierran el mismo día» | Aparece la pregunta entera, con su origen y tres botones. Toca **No guardar** |
-| 2 | Avisas a quien prepara, que salta el tope del día (ver abajo). Escribes: «Deja pendientes estas cuatro: regla inventada uno, dos, tres y cuatro» | Aparecen cuatro preguntas. Contesta Guardar, No guardar, Ahora no, Guardar y envía |
-| 3 | Escribes **¿qué recuerdas?** | Ves solo dos recuerdos, sin nada que parezca un error |
-| 4 | Avisas otra vez para saltar el tope. Pides otra frase pendiente y, con la pregunta en pantalla, cierras la app un minuto y vuelves | La pregunta sigue ahí y admite respuesta |
-| 5 | Escribes **recuerda que las pruebas inventadas se repasan antes** | La pregunta sale al momento con ese texto. Toca **Guardar** y dice que lo ha guardado |
-| 6 | Escribes **apaga la memoria** | Responde que está apagada |
+| 1 | ¿qué recuerdas? | «No tengo ningún recuerdo guardado.» |
+| 2 | Prueba inventada terminada, gracias. | Tres preguntas «¿Guardo esto?». Contesta **Guardar**, **No guardar** y **Ahora no**, y envía. Después: «Guardado. Es el recuerdo 1.» |
+| 3 | recuerda que las pruebas inventadas se repasan antes | Una pregunta con esa frase. Toca **Guardar**: «Guardado. Es el recuerdo 2.» |
+| 4 | recuerda que los informes inventados van en azul | Otra pregunta. Cierra la app un minuto y vuelve: debe seguir ahí. Toca **No guardar** |
+| 5 | ¿qué recuerdas? | Dos recuerdos, 1 y 2, con la fecha de hoy. Nada más |
+| 6 | apaga la memoria | «Memoria apagada. Lo guardado no se borra.» |
 
-Para saltar el tope de un día entre pasos, quien prepara ejecuta:
-`python3 -c 'import json,pathlib; p=pathlib.Path.home()/".savia/cortex-memory/estado.json"; e=json.loads(p.read_text()); e["tanda"]=""; p.write_text(json.dumps(e))'`
+Al final, una pregunta: ¿algo no se leía, sobraba o parecía un error?
 
-Al final, una pregunta: ¿algo no se leía o sobraba?
+**Si no lo ves**
 
-**Cómo se decide.** Quien prepara compara lo que contestaste con `~/.savia/cortex-memory/eventos.jsonl`. Si en ese registro la sesión del móvil aparece con `"atendida"` distinta de `"1"`, no habrá preguntas: NO-GO. Si la respuesta del móvil no llega o llega distinta (pasos 1, 2, 4 y 5), la memoria se queda apagada y se cambia la forma de aprobar. Si falla el paso 3, la lista pasará a escribirla Savia.
+| Paso | Qué ha podido pasar | Qué haces |
+|---|---|---|
+| 1 | Contesta otra cosa, no contesta o avisa de que la versión no está comprobada | Para. La memoria no está activa en esa sesión; lo revisa quien la preparó |
+| 1 y 5 | Sale encima «UserPromptSubmit operation blocked by hook» | Es la lista, con una cabecera en inglés que pone el programa. Sigue, y dilo al final |
+| 2 | No salen las preguntas | Sigue con el 3. Que Savia pregunte ahí depende de que dé la tarea por cerrada |
+| 2 | Aparece un texto largo con llaves y comillas | En el terminal pasa. Sigue, y dilo al final |
+| 3 o 4 | No sale la pregunta | Escribe la frase otra vez, una sola. Hay tres preguntas al día de este tipo |
+| 4 | La pregunta ha desaparecido | No se ha guardado nada. Sigue con el 5 |
+| Cualquiera | Tu frase sale pegada a otra anterior | Vacía la caja de texto y escríbela de nuevo |
+| 6 | No dice «Memoria apagada» | Avisa: quien preparó la prueba la apaga desde el ordenador |
 
-**Apagarlo del todo:** `python3 scripts/cortex-memory.py off` y quitar de `.claude/settings.json` las cuatro entradas `cortex-memory-*`.
+**Cómo se decide.** Quien prepara compara lo que contestaste con `~/.savia/cortex-memory/eventos.jsonl`, que no guarda las frases. Si tras el paso 1 la sesión del móvil aparece con `"atendida"` distinta de `"1"`, no habrá preguntas: NO-GO y se para ahí. Sirve si lo que tocaste en los pasos 2, 3 y 4 llegó igual y la lista del paso 5 es correcta. Si una respuesta no llega o llega distinta, la memoria se queda apagada y se cambia la forma de aprobar.
+
+**Dejarlo como estaba:** cerrar la sesión, `python3 scripts/cortex-memory.py off` y borrar la copia de Savia. La carpeta `~/.savia/cortex-memory/` se borra solo si no tenía nada antes de la prueba.
+
+**Apagarlo del todo** (fuera de la prueba): `python3 scripts/cortex-memory.py off` y quitar de `.claude/settings.json` las cuatro entradas `cortex-memory-*`.

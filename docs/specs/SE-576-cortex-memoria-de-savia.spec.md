@@ -396,11 +396,11 @@ Construido así (D1 y D3 a D8 siguen sin decidir; S1 aplica la opción A y las r
 
 | Punto | Qué hace S1 | Qué no cubre |
 |---|---|---|
-| Versión y entrada | Solo actúa con Claude Code comprobado y pregunta solo con `CLAUDE_CODE_ENTRYPOINT` = `cli`, `CLAUDE_CODE_SESSION_ATTENDED` = `1` y sin `CLAUDE_JOB_DIR` | Variables sin documentar. Escritorio y editor no preguntan |
+| Versión y entrada | Solo actúa con Claude Code comprobado (con otra, lo dice una vez por sesión y deja apagar) y pregunta solo con `CLAUDE_CODE_ENTRYPOINT` = `cli`, `CLAUDE_CODE_SESSION_ATTENDED` = `1` y sin `CLAUDE_JOB_DIR` | Variables sin documentar. Escritorio y editor no preguntan |
 | Turnos que arrancan solos | Un mensaje que empieza por etiqueta (aviso de tarea o subagente, otra sesión) no permite preguntar ni pedir | Una tarea programada llega como texto normal y sí puede preguntar |
 | Sesión en segundo plano | Atención `0` o `CLAUDE_JOB_DIR`: ni preguntas ni «recuerda que» | Ver «Lo que AC-22 no cubre» |
 | Cómo proponer | El hook del mensaje se lo explica a Savia una vez por sesión; Savia usa `propose` | Que proponga depende del modelo |
-| Apagar desde el móvil | La frase «apaga la memoria», además de la orden `off`. No exige versión comprobada ni estado legible | Sin probar en el móvil |
+| Apagar desde el móvil | La frase «apaga la memoria», además de la orden `off`, también si el terminal deja delante «¿qué recuerdas?» o la propia frase. No exige versión comprobada ni estado legible | Sin probar en el móvil |
 
 | Fichero | Contenido |
 |---|---|
@@ -415,7 +415,7 @@ Construido así (D1 y D3 a D8 siguen sin decidir; S1 aplica la opción A y las r
 
 Las preguntas que no son de memoria pasan por los dos hooks sin cambios.
 
-**Interruptor, apagado de fábrica:** `~/.savia/cortex-memory/config.json`, fuera del repositorio, con `enabled`, rutas de la CLI, del ámbito y de la base, ruta de Node (22.16 o posterior) y versiones comprobadas del programa. Sin fichero, ilegible, con `enabled` distinto de `true` o con una versión no comprobada, los cuatro hooks salen sin escribir nada. No se enciende sin que la persona lo pida.
+**Interruptor, apagado de fábrica:** `~/.savia/cortex-memory/config.json`, fuera del repositorio, con `enabled`, rutas de la CLI, del ámbito y de la base, ruta de Node (22.16 o posterior) y versiones comprobadas del programa. Sin fichero, ilegible o con `enabled` distinto de `true`, los cuatro hooks salen sin escribir nada. Encendida con una versión no comprobada, tres salen igual y el del mensaje solo deja apagar o avisa una vez por sesión, sin bloquear, anotando la huella de la sesión en `avisadas-version`. No se enciende sin que la persona lo pida.
 
 **Pruebas negativas obligatorias:** AC-2, AC-3, AC-5, AC-6, AC-7, AC-12, AC-14, AC-15, AC-17, AC-18, AC-21, AC-22, AC-25, AC-26, AC-27 y AC-28. Positivas: AC-1 y AC-4.
 

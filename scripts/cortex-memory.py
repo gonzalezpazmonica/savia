@@ -267,6 +267,34 @@ def frase(texto):
     return " ".join(llano.casefold().strip(" \t\n¿?¡!.").split())
 
 
+# Solo estas dos frases se bloquean, así que solo ellas se quedan en la caja del terminal.
+PEGADA = re.compile(r"(?i)\s*[¿¡]*\s*(?:(?P<lista>qu(?:é|e\u0301?)\s+recuerdas)|apaga\s+la\s+memoria)")
+RECUERDA = re.compile(r"(?is)\s*recuerda\s+que(?=[\s:,])[\s:,]*(.*)")
+SEPARADOR = re.compile(r"[\s?!.]*")
+
+
+def orden(texto):
+    """Lo que la persona ha escrito detrás de lo que el terminal dejó en la caja (SE-576).
+
+    Solo separa si detrás hay otra orden completa; ante la duda devuelve el texto tal cual.
+    «Recuerda que» tras «apaga la memoria», o tras un espacio sin «?», es duda.
+    """
+    desde = 0
+    while anterior := PEGADA.match(texto, desde):
+        separador = SEPARADOR.match(texto, anterior.end())
+        hueco, sigue = separador.group(), separador.end()
+        if RECUERDA.match(texto, sigue):
+            claro = not hueco or (anterior["lista"] and "?" in hueco)
+            return texto[sigue:] if claro else texto
+        siguiente = PEGADA.match(texto, sigue)
+        # Tras «apaga la memoria», preguntar qué recuerda solo vale pegado: con hueco pide las dos cosas.
+        if not siguiente or (hueco and siguiente["lista"] and not anterior["lista"]):
+            break
+        desde = sigue
+    resto = texto[desde:]
+    return resto if desde and frase(resto) in ("apaga la memoria", "que recuerdas") else texto
+
+
 def lista():
     try:
         registros = vigentes()
@@ -291,7 +319,7 @@ def bloquea(motivo):
 
 def apaga_por_frase(p):
     """«apaga la memoria». No lee el estado ni exige versión comprobada: apagar siempre se puede."""
-    if frase(str(p.get("prompt", ""))) != "apaga la memoria":
+    if frase(orden(str(p.get("prompt", "")))) != "apaga la memoria":
         return None
     try:
         apaga()
@@ -352,12 +380,13 @@ def hook_prompt(p):
             e["pedidos"].pop(sesion, None)
     if automatico:
         return None
+    texto = orden(texto)
     if frase(texto) == "que recuerdas":
         anota("prompt", p, "lista")
         return bloquea(lista())
     if not hay_persona(p):
         return None
-    pedido = re.match(r"(?is)\s*recuerda\s+que(?=[\s:,])[\s:,]*(.*)", texto)
+    pedido = RECUERDA.match(texto)
     if pedido:
         return pide_recordar(p, pedido.group(1).strip())
     with estado() as e:
@@ -538,16 +567,37 @@ def hook_stop(p):
 HOOKS = {"prompt": hook_prompt, "ask-pre": hook_ask_pre, "ask-post": hook_ask_post, "stop": hook_stop}
 
 
+def avisa_version(p):
+    """Encendida pero con una versión sin comprobar: lo dice una vez por sesión y no bloquea.
+
+    No abre el estado de la memoria; anota la huella de la sesión aparte.
+    """
+    if str(p.get("prompt", "")).lstrip().startswith("<") or not hay_persona(p):
+        return None
+    marcas, sesion = BASE / "avisadas-version", huella(p.get("session_id", ""))[:16]
+    previas = marcas.read_text(encoding="utf-8").split() if marcas.exists() else []
+    if sesion in previas:
+        return None
+    privado(marcas, "\n".join((previas + [sesion])[-50:]) + "\n")
+    aviso = (f"La memoria está encendida, pero no funciona en esta sesión: la versión de Claude Code "
+             f"({version_harness() or 'no la veo'}) no está comprobada. No guardo ni enseño recuerdos. "
+             "Puedes seguir trabajando; si quieres apagarla, escribe «apaga la memoria».")
+    return {"systemMessage": aviso, "hookSpecificOutput": {
+        "hookEventName": "UserPromptSubmit",
+        "additionalContext": "Aviso de la memoria; díselo a la persona tal cual, una vez, y sigue con lo suyo:\n"
+        + aviso}}
+
+
 def corre_hook(nombre):
     c = configuracion()
-    # Con una versión sin comprobar no hace nada, salvo dejarse apagar.
+    # Con una versión sin comprobar solo se deja apagar y lo avisa.
     solo_apagar = nombre == "prompt" and c.get("enabled") is True and not encendida(c)
     if not encendida(c) and not solo_apagar:
         return 0
     try:
         p = json.load(sys.stdin)
         if isinstance(p, dict):
-            salida = apaga_por_frase(p) if solo_apagar else HOOKS[nombre](p)
+            salida = apaga_por_frase(p) or avisa_version(p) if solo_apagar else HOOKS[nombre](p)
             if salida:
                 print(json.dumps(salida, ensure_ascii=False))
     except Exception as error:  # sys.exit(2) de ask-pre no es Exception y pasa
@@ -558,8 +608,11 @@ def corre_hook(nombre):
 # ── Órdenes ─────────────────────────────────────────────────────────────────
 
 def propone(texto, origen):
-    if not encendida(configuracion()):
-        print("La memoria está apagada; no dejo nada pendiente.")
+    c = configuracion()
+    if not encendida(c):
+        print("La memoria está apagada; no dejo nada pendiente." if c.get("enabled") is not True else
+              "La memoria está encendida, pero aquí no veo una versión comprobada de Claude Code; "
+              "no dejo nada pendiente.")
         return 1
     motivo = motivo_texto(texto, origen)
     if motivo:
@@ -597,13 +650,17 @@ def apaga():
 def informa():
     c = configuracion()
     version = version_harness()
-    print("Memoria: " + ("encendida" if c.get("enabled") is True else "apagada"))
+    activada = c.get("enabled") is True
+    # Encendida sin lista de versiones no actúa en ninguna: no se anuncia la de fábrica.
+    comprobadas = c.get("versiones") or ([] if activada else VERSIONES_PROBADAS)
+    print("Memoria: " + ("encendida en la configuración" if activada else "apagada"))
     if not version:
-        print("Claude Code: su versión no se ve desde esta consola; se comprueba dentro de la sesión")
-    elif version in (c.get("versiones") or VERSIONES_PROBADAS):
+        print("Claude Code: su versión no se ve desde esta consola; la memoria solo actúa en sesiones "
+              f"con una comprobada ({', '.join(comprobadas) or 'no hay ninguna'})")
+    elif version in comprobadas:
         print(f"Claude Code {version}: comprobada")
     else:
-        print(f"Claude Code {version}: sin comprobar; los hooks no hacen nada")
+        print(f"Claude Code {version}: sin comprobar; la memoria no guarda ni enseña recuerdos")
     try:
         print(f"Cortex: responde, {len(vigentes())} recuerdos")
     except Fallo as f:

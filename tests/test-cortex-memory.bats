@@ -459,7 +459,12 @@ PY
     esac
     lista
     [ "$status" -eq 0 ]
-    [ -z "$output" ]
+    # Con la versión sin comprobar el mensaje solo lleva el aviso, sin bloquear (SE-576).
+    if [ "$caso" = version ]; then
+      [[ "$output" == *"no está comprobada"* && "$output" != *'"block"'* ]]
+    else
+      [ -z "$output" ]
+    fi
     hook ask-pre "$(evento pre s1 u1 - "$TEXTO")"
     [ "$status" -eq 0 ]
     [ -z "$output" ]
@@ -840,4 +845,186 @@ PY
   propose "el token es github""_pat_inventado"
   [ "$status" -ne 0 ]
   [[ "$output" == *"una clave o un token"* ]]
+}
+
+# ── La frase anterior pegada delante ─────────────────────────────────────────
+# El terminal deja en la caja la frase que se bloqueó y lo siguiente se pega detrás.
+
+sigue_encendida() { grep -q '"enabled": true' "$STATE/config.json"; }
+
+@test "pegada: apaga la memoria apaga, con y sin signos, tildes, mayúsculas y repetida" {
+  local m
+  for m in "¿qué recuerdas?apaga la memoria" "que recuerdasapaga la memoria" "Que recuerdas apaga la memoria." \
+    "¿QUÉ RECUERDAS?APAGA LA MEMORIA!" "  ¿que recuerdas ?  Apaga la memoria  " \
+    "¿qué recuerdas?¿qué recuerdas?apaga la memoria" "que recuerdasque recuerdasapaga la memoria" \
+    "apaga la memoriaapaga la memoria" "¿qué recuerdas?apaga la memoria.apaga la memoria" \
+    "$(python3 -c 'import unicodedata;print(unicodedata.normalize("NFD","¿qué recuerdas?apaga la memoria"))')"; do
+    config true
+    mensaje s1 "$m"
+    [[ "$output" == *"Memoria apagada"* ]]
+    grep -q '"enabled": false' "$STATE/config.json"
+  done
+}
+
+@test "pegada: también apaga con una versión de Claude Code sin comprobar" {
+  CLAUDE_CODE_EXECPATH=/opt/claude/versions/9.9.9 mensaje s1 "¿qué recuerdas?apaga la memoria"
+  [[ "$output" == *"Memoria apagada"* ]]
+  grep -q '"enabled": false' "$STATE/config.json"
+}
+
+@test "pegada negativo: una frase que solo contiene las palabras no apaga, enciende ni bloquea" {
+  local m
+  for m in "explícame qué recuerdas y apaga la memoria del portátil" "explícame qué recuerdas y apaga la memoria" \
+    "¿qué recuerdas? apaga la memoria del portátil" "que recuerdas y apaga la memoria" \
+    "¿qué recuerdas?no apaga la memoria" "«¿qué recuerdas?apaga la memoria» no funciona" \
+    "apaga la memoria, que recuerdas demasiado" "apaga la memoria. ¿qué recuerdas?" \
+    "apaga la memoria. recuerda que $PEDIDO" "¿qué recuerdas de apaga la memoria?" "enciende la memoria"; do
+    mensaje "s-$m" "$m"
+    [[ "$output" != *'"block"'* ]]
+    [[ "$output" != *"¿Guardo esto?"* ]]
+    sigue_encendida
+  done
+  config false
+  mensaje s1 "¿qué recuerdas?enciende la memoria"
+  [ -z "$output" ]
+  grep -q '"enabled": false' "$STATE/config.json"
+}
+
+@test "pegada negativo: un aviso u otra sesión no dan órdenes aunque lleven la frase pegada" {
+  local m
+  for m in "<task-notification>¿qué recuerdas?apaga la memoria</task-notification>" \
+    '<cross-session-message from="x">¿qué recuerdas?apaga la memoria</cross-session-message>' \
+    "<aviso>¿qué recuerdas?recuerda que $PEDIDO</aviso>"; do
+    mensaje s1 "$m"
+    [ -z "$output" ]
+    sigue_encendida
+    pre_pedido s1 u1 "$PEDIDO"
+    [ "$status" -eq 2 ]
+  done
+}
+
+@test "pegada negativo: recuerda que pegado no vale sin persona delante" {
+  local caso
+  for caso in segundo_plano print; do
+    entorno "$caso"
+    mensaje "s-$caso" "¿qué recuerdas?recuerda que $PEDIDO"
+    [ -z "$output" ]
+    pre_pedido "s-$caso" u1 "$PEDIDO"
+    [ "$status" -eq 2 ]
+  done
+}
+
+# AC-21: una tarea programada llega como texto normal y vale lo mismo pegada que sin pegar.
+@test "pegada: desde una tarea programada recuerda que solo abre la pregunta, sin escribir" {
+  entorno programada
+  mensaje s1 "¿qué recuerdas?recuerda que $PEDIDO"
+  [ "$(vigentes)" -eq 0 ]
+  pre_pedido s1 u1 "$PEDIDO"
+  [ "$status" -eq 0 ]
+  [ "$(vigentes)" -eq 0 ]
+}
+
+@test "pegada: recuerda que funciona igual y guarda el texto tal cual se escribió" {
+  local i=0 m
+  for m in "¿qué recuerdas?recuerda que Regla Á" "¿Qué recuerdas? Recuerda que Regla Á" \
+    "que recuerdasrecuerda que Regla Á" "¿qué recuerdas?¿qué recuerdas?recuerda que Regla Á"; do
+    i=$((i + 1))
+    mensaje "s$i" "$m"
+    [[ "$(contexto)" == *"¿Guardo esto? «Regla Á». Sale de lo que acabas de pedir."* ]]
+  done
+  pre_pedido s1 u1 "Regla Á"
+  [ "$status" -eq 0 ]
+  post_pedido s1 u1 Guardar "Regla Á"
+  [ "$(vigentes)" -eq 1 ]
+}
+
+@test "pegada: qué recuerdas enseña la lista repetida o tras apaga la memoria" {
+  local m
+  for m in "¿qué recuerdas?¿qué recuerdas?" "que recuerdasque recuerdas" "apaga la memoria¿qué recuerdas?" \
+    "apaga la memoriaque recuerdas"; do
+    mensaje s1 "$m"
+    [[ "$output" == *"No tengo ningún recuerdo guardado."* ]]
+    sigue_encendida
+  done
+}
+
+@test "pegada boundary: sin frontera clara el mensaje queda como estaba" {
+  local m
+  for m in "que recuerdas recuerda que $PEDIDO" "¿qué recuerdas recuerda que $PEDIDO?" \
+    "¿qué recuerdas?de la reunión" "apaga la memoria recuerda que $PEDIDO"; do
+    mensaje "s-$m" "$m"
+    [[ "$output" != *'"block"'* ]]
+    [[ "$output" != *"¿Guardo esto?"* ]]
+    sigue_encendida
+  done
+}
+
+@test "large: diez mil frases pegadas se resuelven sin colgarse" {
+  local m
+  m="$(printf 'que recuerdas%.0s' $(seq 1 7000))apaga la memoria"
+  SECONDS=0
+  mensaje s1 "$m"
+  [[ "$output" == *"Memoria apagada"* ]]
+  [ "$SECONDS" -le 5 ]
+}
+
+# ── Versión de Claude Code sin comprobar ─────────────────────────────────────
+
+aviso_de() { printf %s "$output" | python3 -c 'import json,sys;print(json.load(sys.stdin)["systemMessage"])'; }
+
+@test "versión sin comprobar: lo dice una vez por sesión, sin bloquear ni escribir" {
+  export CLAUDE_CODE_EXECPATH=/opt/claude/versions/9.9.9
+  mensaje s1 "hola"
+  [ "$status" -eq 0 ]
+  [[ "$(aviso_de)" == *"9.9.9"*"no está comprobada"* ]]
+  [[ "$output" != *'"block"'* ]]
+  mensaje s1 "¿qué recuerdas?"
+  [ -z "$output" ]
+  mensaje s2 "recuerda que $PEDIDO"
+  [[ "$(aviso_de)" == *"no está comprobada"* ]]
+  [[ "$output" != *"¿Guardo esto?"* ]]
+  [ ! -e "$STATE/estado.json" ]
+  [ ! -e "$DB" ]
+  run grep -rE "$PEDIDO|s1|s2" "$STATE/avisadas-version"
+  [ "$status" -ne 0 ]
+}
+
+@test "versión sin comprobar: si no se ve la versión también lo dice" {
+  unset CLAUDE_CODE_EXECPATH
+  mensaje s1 "hola"
+  [[ "$(aviso_de)" == *"no está comprobada"* ]]
+}
+
+@test "versión sin comprobar negativo: sin persona, en un aviso o apagada no dice nada" {
+  export CLAUDE_CODE_EXECPATH=/opt/claude/versions/9.9.9
+  mensaje s1 "<task-notification>fin</task-notification>"
+  [ -z "$output" ]
+  CLAUDE_CODE_ENTRYPOINT=sdk-cli mensaje s2 "hola"
+  [ -z "$output" ]
+  config false
+  mensaje s3 "hola"
+  [ -z "$output" ]
+  [ ! -e "$STATE/avisadas-version" ]
+}
+
+@test "consola corriente: el estado dice que la configuración está encendida y qué falta por saber" {
+  unset CLAUDE_CODE_EXECPATH
+  run python3 "$ADAPTER" status
+  [[ "$output" == *"Memoria: encendida en la configuración"* ]]
+  [[ "$output" == *"2.1.354"* ]]
+  propose "$TEXTO"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"apagada"* ]]
+  [[ "$output" == *"encendida"* ]]
+  config false
+  run python3 "$ADAPTER" status
+  [[ "$output" == *"Memoria: apagada"* ]]
+  propose "$TEXTO"
+  [[ "$output" == *"La memoria está apagada"* ]]
+}
+
+@test "consola negativo: sin lista de versiones no anuncia ninguna como comprobada" {
+  printf '{"enabled": true}' >"$STATE/config.json"
+  run python3 "$ADAPTER" status
+  [[ "$output" == *"sin comprobar"* ]]
 }
