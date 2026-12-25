@@ -74,6 +74,7 @@ EOF
   chmod +x "$WORK/marcar"
   git init -q "$WORK/origen"
   run git ls-remote --upload-pack="$WORK/marcar" "$WORK/origen"
+  [ "$status" -ne 0 ]
   [ -f "$WORK/marca" ]
   [ ! -s "$WORK/marca" ]
 }
@@ -125,7 +126,7 @@ EOF
   [ "$status" -eq 0 ]
 }
 
-@test "edge: entrada vacía, orden vacía y orden sin git no emiten hallazgos" {
+@test "edge: empty input, nonexistent cwd y orden sin git no emiten hallazgos" {
   run bash -c 'printf "" | python3 "$1" --programs "$2"' _ "$ENGINE" "$WORK"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
@@ -135,7 +136,7 @@ EOF
   [ "$status" -eq 0 ]
 }
 
-@test "edge: anidamiento sin fin y orden grande se resuelven sin colgarse" {
+@test "edge: max depth de anidamiento y orden large se resuelven sin timeout" {
   local deep="git log" i
   for i in 1 2 3 4 5 6 7 8 9; do deep="echo \$($deep)"; done
   run bash -c 'printf "%s" "$1" | timeout 5 python3 "$2" --programs "$3"' _ "$deep" "$ENGINE" "$WORK"
@@ -147,7 +148,7 @@ EOF
   [ "$status" -eq 0 ]
 }
 
-@test "el destino de commit y add no cambia con el modo nuevo" {
+@test "boundary: el destino de commit y add no cambia con el modo --programs" {
   run bash -c 'printf "git -C %s add -A" "$1" | python3 "$2" "$1"' _ "$WORK/repo" "$ENGINE"
   [[ "$output" == add$'\t'* ]]
 }
