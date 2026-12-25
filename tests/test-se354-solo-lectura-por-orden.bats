@@ -170,6 +170,16 @@ juzga() { # «pasa»|«bloquea» orden...
   juzga pasa 'git -C "1000"<x log' 'git -C d 100<x log' 'git -C 1000 log'
 }
 
+@test "bloquean (block): &> no admite descriptor, el número de delante es un argumento" {
+  local forma=(
+    'cat a1; uniq a1 2&>/dev/null' 'cat a1; uniq a1 3&>>/dev/null' 'ls; git -C 2&>/dev/null commit log -m x'
+  )
+  todas 2 read-only "${forma[@]}"
+  juzga bloquea "${forma[@]}" 'uniq a1 2&>/dev/null'
+  juzga pasa 'ls 2&>/dev/null' 'ls &>/dev/null' 'uniq a1 2>/dev/null' 'git -C 2&>/dev/null log'
+  todas 0 read-only 'ls 2&>/dev/null'
+}
+
 # ── Lo que se bloquea ────────────────────────────────────────────────────────
 
 @test "bloquean (block): órdenes fuera de la lista" {
