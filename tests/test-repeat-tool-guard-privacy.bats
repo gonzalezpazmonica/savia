@@ -282,3 +282,32 @@ PY
   [ "$(verdicts otra "$CMD" "$CMD" "$CMD")" = "PPB" ]
   [ "$(cat "$ST/r1.json" "$ST/r2.json" "$BATS_TEST_TMPDIR/diana")" = "$before" ]
 }
+
+@test "boundary: un resto del temporal de nombre fijo no impide guardar; veredictos de siempre" {
+  a='{"command":"ls /tmp"}'; b='{"command":"pwd"}'; c='{"command":"id"}'
+  mkdir -p "$ST"
+  mkdir "$ST/t1.pre.json.tmp"
+  : > "$ST/t2.pre.json.tmp"; chmod 400 "$ST/t2.pre.json.tmp"
+  ln -s "$BATS_TEST_TMPDIR/no/existe" "$ST/t3.pre.json.tmp"
+  for s in t1 t2 t3; do
+    [ "$(verdicts "$s" "$a" "$a" "$a" "$a" "$b" "$c")" = "PPBBPP" ]
+  done
+}
+
+@test "invalid bytes en unos argumentos que no son JSON: bloquea a la tercera, no desde la primera" {
+  a=$'x\xff'
+  [ "$(verdicts t4 "$a" "$a" "$a")" = "PPB" ]
+}
+
+@test "el fragmento de CHANGELOG no cierra la lista de cambios de veredicto y cuenta los que ya no bloquean" {
+  f="$REAL_ROOT/CHANGELOG.d/repeat-guard-estado-privado.md"
+  if grep -qiE 'solo cambia en dos casos|nunca después' "$f"; then return 1; fi
+  grep -qi 'temporal' "$f"
+  grep -qi 'byte no válido' "$f"
+}
+
+@test "boundary: un estado inactivo sin orden en claro no se bloquea ni se vuelve a analizar" {
+  pre v1; unlink "$ST/v1.pre.lock"; idle "$ST/v1.pre.json"
+  pre otra
+  [ ! -e "$ST/v1.pre.lock" ]
+}
