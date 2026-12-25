@@ -159,6 +159,17 @@ juzga() { # «pasa»|«bloquea» orden...
   juzga pasa 'git status 2>&1' 'ls >&2' 'ls >&-' 'ls 2>&1-'
 }
 
+@test "bloquean (block): un número de cuatro o más cifras pegado a una redirección no se interpreta" {
+  local forma=(
+    'git -C 1000<x log commit -aC HEAD' 'git -C 1000<x log checkout k' 'git -C 1000<x log branch nueva'
+    'git -C 1000<x log tag v9' 'git -C 1000<<<a log commit -m x' 'git -C 1000>&1 log commit -m x'
+    'git -C 0100<x log commit -m x' 'git status; git -C 1000>/dev/null log commit -m x'
+  )
+  todas 2 read-only "${forma[@]}"
+  juzga bloquea "${forma[@]}"
+  juzga pasa 'git -C "1000"<x log' 'git -C 100<x log' 'git -C 1000 log'
+}
+
 # ── Lo que se bloquea ────────────────────────────────────────────────────────
 
 @test "bloquean (block): órdenes fuera de la lista" {
