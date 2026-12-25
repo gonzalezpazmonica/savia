@@ -82,10 +82,10 @@ def key_path() -> Path:
     return Path(env) if env else Path.home() / ".savia/guard-blocks.key"
 
 
-def load_key() -> bytes | None:
+def load_key(path: Path | None = None) -> bytes | None:
     """Clave local; se crea (0600) si no existe. Ilegible, vacía, con permisos abiertos, enlace
     simbólico o de otra dueña → None."""
-    path = key_path()
+    path = path or key_path()
     try:
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

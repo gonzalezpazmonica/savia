@@ -5,7 +5,9 @@
 GUARD="scripts/repeat-tool-guard.py"
 
 setup() {
+  set -uo pipefail
   cd "$BATS_TEST_DIRNAME/.."
+  export HOME="$BATS_TEST_TMPDIR/home"
   export TMPD="${BATS_TEST_TMPDIR}"
   mkdir -p "$TMPD"
 }
@@ -151,14 +153,14 @@ rep() { # rep N session tool args [extra...] → N llamadas; deja stderr de la �
   [[ ! -s "$TMPD/last" ]]
 }
 
-@test "estado persistido: fichero <sesión>.json con tool, count y canónico" {
+@test "estado persistido: fichero <sesión>.json con tool, count y huella, sin argumentos" {
   rep 2 u8 Read '{"b":1,"a":2}'
   python3 - "$TMPD/state/u8.json" <<'PY'
 import json, sys
 st = json.load(open(sys.argv[1]))
 chain = st["u8:::t1"]
 assert chain["tool"] == "Read" and chain["count"] == 2, chain
-assert chain["canonical"] == '{"a":2,"b":1}', chain
+assert len(chain["fp"]) == 64 and "canonical" not in chain, chain
 PY
 }
 

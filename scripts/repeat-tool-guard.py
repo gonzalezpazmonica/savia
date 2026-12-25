@@ -19,6 +19,11 @@ identica numero --block-at (3) sale con 2 y un mensaje que ordena escalar al pad
 distinta, otro agente/sesion, o una pausa mayor que --window segundos reinician la
 cadena. Estado en {session}.pre.json (separado del modo post: no hay doble conteo).
 
+El estado no guarda argumentos: solo un HMAC con la clave local de guard_blocks.py (o, si
+esa no sirve, con una propia en el directorio de estado). Directorio 0700 y ficheros 0600;
+no se escribe a través de enlaces. Si dos llamadas no se pueden comparar (sin clave, clave
+cambiada), una de la misma herramienta cuenta como repetida: se frena antes, nunca después.
+
 Uso:
   repeat-tool-guard.py --session <id> [--turn <turn_id>] --tool <name> \\
       --args '<json args>' [--exclude 'tool_a,tool_b'] [--thresholds 3,5,8] \\
@@ -26,10 +31,14 @@ Uso:
 """
 
 import argparse
+import hashlib
+import hmac
 import json
 import os
 import re
+import stat
 import sys
+import tempfile
 import time
 
 DEFAULT_THRESHOLDS = [3, 5, 8]
@@ -45,18 +54,92 @@ def safe_name(raw: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]", "_", raw)[:96] or "default"
 
 
-def build_block_message(tool: str, count: int, preview: int, canonical: str) -> str:
-    snippet = canonical if len(canonical) <= preview else canonical[:preview] + "\u2026"
+def build_block_message(tool: str, count: int) -> str:
+    # Sin los argumentos: este mensaje acaba en el registro del plugin (savia-gates.jsonl).
     return (
         "\n[loop-guard] BLOQUEADO: misma llamada identica por "
         f"{count} veces consecutivas (autonomous-safety: misma accion 3+ veces).\n"
         f"- tool: {tool}\n"
-        f"- arguments: {snippet}\n"
         "No repitas la llamada. Handback (SE-332): escala al padre inmediato con lo que "
         "intentaste y por que no avanza; si no hay padre, termina en manual. "
         "Una llamada distinta reinicia la cadena. Si esperabas un cambio externo, "
         "varia la espera o usa Monitor en vez de repetir el sondeo.\n"
     )
+
+
+def open_private_dir(path: str) -> None:
+    """Crea el directorio de estado 0700, o le quita el acceso ajeno. Nunca añade permisos a la
+    propietaria (uno de solo lectura sigue sin poder escribirse) y no acepta un enlace."""
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        os.mkdir(path, 0o700)
+        os.chmod(path, 0o700)
+    except FileExistsError:
+        pass
+    st = os.lstat(path)
+    if not stat.S_ISDIR(st.st_mode):
+        raise OSError(f"{path}: el directorio de estado no es un directorio real")
+    if hasattr(os, "getuid"):
+        if st.st_mode & 0o077:
+            os.chmod(path, stat.S_IMODE(st.st_mode) & 0o700)
+        with os.scandir(path) as entries:
+            for entry in entries:
+                try:
+                    info = entry.stat(follow_symlinks=False)
+                    if stat.S_ISREG(info.st_mode) and info.st_mode & 0o077 and info.st_uid == os.getuid():
+                        os.chmod(entry.path, stat.S_IMODE(info.st_mode) & 0o700)
+                except FileNotFoundError:  # temporal de otro proceso ya renombrado
+                    pass
+
+
+def load_keys(state_dir: str, create: bool = True) -> bytes | None:
+    """Clave del HMAC: la de guard_blocks.py y, si falta o está dañada, una del directorio."""
+    try:
+        import guard_blocks
+        from pathlib import Path
+
+        key = guard_blocks.load_key()
+        if key is None and create:
+            key = guard_blocks.load_key(Path(state_dir) / ".key")
+        return key
+    except Exception:  # sin clave no se guarda huella: compare() frena antes
+        return None
+
+
+def fingerprint(key: bytes | None, text: str) -> str | None:
+    if key is None:
+        return None
+    return hmac.new(key, text.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()
+
+
+def seal(chain: dict, canonical: str | None, key: bytes | None) -> dict:
+    """Entrada sin argumentos: huella y la identidad de la clave con que se calculó."""
+    clean = {k: v for k, v in chain.items() if k not in ("canonical", "fp", "kid")}
+    if key is not None and canonical is not None:
+        clean["fp"] = fingerprint(key, canonical)
+        clean["kid"] = fingerprint(key, "savia-repeat-key-id")[:12]
+    return clean
+
+
+def scrub(state: dict, key: bytes | None) -> dict:
+    """Convierte las entradas del formato antiguo (argumentos en claro) antes de escribir."""
+    out = {}
+    for name, chain in state.items():
+        if isinstance(chain, dict):
+            old = chain.get("canonical")
+            out[name] = seal(chain, old, key) if isinstance(old, str) else {
+                k: v for k, v in chain.items() if k != "canonical"}
+    return out
+
+
+def same_call(chain: dict, tool: str, canonical: str, key: bytes | None) -> bool:
+    if chain.get("tool") != tool:
+        return False
+    if isinstance(chain.get("canonical"), str):  # formato antiguo: comparación directa
+        return chain["canonical"] == canonical
+    if key is None or chain.get("kid") != fingerprint(key, "savia-repeat-key-id")[:12]:
+        return True  # no comparable: se cuenta como repetida
+    return chain.get("fp") == fingerprint(key, canonical)
 
 
 def run_pre(args, exclude: set) -> int:
@@ -72,18 +155,20 @@ def run_pre(args, exclude: set) -> int:
     key = args.agent or "-"
     now = time.time()
     try:
-        os.makedirs(args.state_dir, exist_ok=True)
-        with open(base + ".lock", "w") as lock:
+        open_private_dir(args.state_dir)
+        flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+        with os.fdopen(os.open(base + ".lock", flags, 0o600), "w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
+            secret = load_keys(args.state_dir)
             state = load_state(base + ".json")
             chain = state.get(key) or {}
             same = (
-                chain.get("tool") == args.tool
-                and chain.get("canonical") == canonical
+                same_call(chain, args.tool, canonical, secret)
                 and now - chain.get("ts", 0) <= args.window
             )
             count = chain.get("count", 0) + 1 if same else 1
-            state[key] = {"tool": args.tool, "canonical": canonical, "count": count, "ts": now}
+            state = scrub(state, secret)
+            state[key] = seal({"tool": args.tool, "count": count, "ts": now}, canonical, secret)
             if not save_state(base + ".json", state):
                 raise OSError("no se pudo escribir el estado")
     except Exception as exc:  # fail-closed: sin contador persistido no hay guard
@@ -95,7 +180,7 @@ def run_pre(args, exclude: set) -> int:
         )
         return 2
     if count >= args.block_at:
-        print(build_block_message(args.tool, count, args.preview, canonical), file=sys.stderr)
+        print(build_block_message(args.tool, count), file=sys.stderr)
         return 2
     if count >= args.remind_at:
         print(
@@ -143,14 +228,18 @@ def load_state(path: str) -> dict:
 
 def save_state(path: str, state: dict) -> bool:
     """Persiste el estado; devuelve False si no pudo (el modo pre lo trata como fallo cerrado)."""
-    tmp = f"{path}.tmp"
+    tmp = None
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(tmp, "w", encoding="utf-8") as fh:
+        open_private_dir(os.path.dirname(path) or ".")
+        # mkstemp: fichero nuevo 0600 con nombre propio; nunca abre uno (o un enlace) ya existente.
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(state, fh, ensure_ascii=False)
         os.replace(tmp, path)
         return True
     except OSError:
+        if tmp and os.path.exists(tmp):
+            os.unlink(tmp)
         return False
 
 
@@ -220,21 +309,28 @@ def main() -> int:
 
     chain = state.get(key)
     if chain is None or chain.get("turn") != args.turn:
-        chain = {"turn": args.turn, "tool": None, "canonical": None, "count": 0}
+        chain = {"turn": args.turn, "tool": None, "count": 0}
 
     canonical = canonicalize_args(args.args)
 
-    if chain["tool"] == args.tool and chain["canonical"] == canonical:
+    secret = None
+    if not args.no_persist:
+        try:
+            open_private_dir(args.state_dir)
+            secret = load_keys(args.state_dir)
+        except OSError:
+            pass  # save_state volverá a fallar; el modo post nunca bloquea
+
+    if same_call(chain, args.tool, canonical, secret):
         chain["count"] += 1
     else:
         chain["tool"] = args.tool
-        chain["canonical"] = canonical
         chain["count"] = 1
-
-    state[key] = chain
 
     hit_threshold = chain["count"] in thresholds
     if not args.no_persist:
+        state = scrub(state, secret)
+        state[key] = seal(chain, canonical, secret)
         save_state(state_path, state)
 
     if hit_threshold:

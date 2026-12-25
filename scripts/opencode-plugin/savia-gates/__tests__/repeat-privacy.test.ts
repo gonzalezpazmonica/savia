@@ -27,7 +27,7 @@ async function temp(): Promise<string> {
   return root
 }
 
-test("tras el bloqueo, ni el registro ni el estado contienen la orden o el token", async () => {
+async function workspace(): Promise<any> {
   const root = await temp()
   await mkdir(join(root, ".claude"), { recursive: true })
   await mkdir(join(root, "home"))
@@ -35,7 +35,7 @@ test("tras el bloqueo, ni el registro ni el estado contienen la orden o el token
   await symlink(join(REPO, "scripts"), join(root, "scripts"))
   const command = "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/repeat-tool-guard.sh"
   await writeFile(join(root, ".claude/settings.json"), JSON.stringify({
-    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command }] }] },
+    hooks: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command }] }] },
   }))
   await Bun.$`git -C ${root} init -q -b agent/x`.quiet()
   process.env.HOME = join(root, "home")
@@ -43,6 +43,40 @@ test("tras el bloqueo, ni el registro ni el estado contienen la orden o el token
   process.env.SAVIA_AUDIT_DIR = join(root, "audit")
   process.env.SAVIA_PLUGIN_DIR = join(root, "manifest")
   const hooks: any = await SaviaGates({ $: Bun.$, directory: root } as any)
+  return { root, hooks }
+}
+
+type Call = [args: Record<string, unknown>, session?: string, tool?: string]
+
+async function verdicts(calls: Call[]): Promise<string> {
+  const { hooks } = await workspace()
+  let out = ""
+  for (const [args, sessionID = "s", tool = "bash"] of calls) {
+    try {
+      await hooks["tool.execute.before"]({ tool, sessionID, callID: "c" }, { args: { ...args } })
+      out += "P"
+    } catch {
+      out += "B"
+    }
+  }
+  return out
+}
+
+test("secuencias en el plugin: el veredicto es el de siempre", async () => {
+  const a: Call = [{ command: "ls /tmp" }]
+  const b: Call = [{ command: "pwd" }]
+  const s = (id: string): Call => [{ command: "ls /tmp" }, id]
+  expect(await verdicts([a, a, a, a])).toBe("PPBB")
+  expect(await verdicts([a, a, b, a, a, a])).toBe("PPPPPB")
+  expect(await verdicts([s("a"), s("b"), s("a"), s("b"), s("a"), s("b")])).toBe("PPPPBB")
+  expect(await verdicts([[{ command: "ls  /tmp", description: "x" }], [{ command: "ls /tmp " }],
+    [{ command: "ls /tmp", timeout: 9 }]])).toBe("PPB")
+  expect(await verdicts([[{}], [{}], [{}]])).toBe("PPB")
+  expect(await verdicts([[{}, "s", ""]])).toBe("B")
+}, 60000)
+
+test("tras el bloqueo, ni el registro ni el estado contienen la orden o el token", async () => {
+  const { root, hooks } = await workspace()
   const call = () => hooks["tool.execute.before"](
     { tool: "bash", sessionID: "s", callID: "c" }, { args: { command: `deploy --key ${TOKEN}` } })
   await call()

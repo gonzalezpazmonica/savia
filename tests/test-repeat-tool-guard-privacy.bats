@@ -64,7 +64,7 @@ PY
   no_leak
 }
 
-@test "el mensaje de bloqueo no cita la orden (es lo que el plugin copia a su registro)" {
+@test "block: el mensaje de bloqueo no cita la orden (es lo que el plugin copia a su registro)" {
   pre s3; pre s3
   run pre s3
   [ "$status" -eq 2 ]
@@ -101,7 +101,7 @@ PY
   for f in "$ST"/*; do [ "$(mode_of "$f")" = "600" ]; done
 }
 
-@test "no escribe a través de un enlace: lock" {
+@test "reject symlink: no escribe a través del lock" {
   mkdir -p "$ST"; echo intacto > "$BATS_TEST_TMPDIR/diana"
   ln -s "$BATS_TEST_TMPDIR/diana" "$ST/s7.pre.lock"
   run pre s7
@@ -109,7 +109,7 @@ PY
   [ "$(cat "$BATS_TEST_TMPDIR/diana")" = "intacto" ]
 }
 
-@test "no escribe a través de un enlace: temporal y estado" {
+@test "reject symlink: ni temporal ni estado" {
   mkdir -p "$ST"; echo '{}' > "$BATS_TEST_TMPDIR/diana"
   ln -s "$BATS_TEST_TMPDIR/diana" "$ST/s8.pre.json.tmp"
   ln -s "$BATS_TEST_TMPDIR/diana" "$ST/s8.pre.json"
@@ -118,7 +118,7 @@ PY
   [ ! -L "$ST/s8.pre.json" ]
 }
 
-@test "no escribe a través de un enlace: directorio de estado" {
+@test "reject symlink: directorio de estado" {
   mkdir -p "$BATS_TEST_TMPDIR/ajeno" "$(dirname "$ST")"
   ln -s "$BATS_TEST_TMPDIR/ajeno" "$ST"
   run pre s9
@@ -138,13 +138,13 @@ PY
   [ "$out" = "PPPPBB" ]
 }
 
-@test "estado ausente: la cadena empieza de cero y vuelve a bloquear" {
+@test "missing state: la cadena empieza de cero y vuelve a bloquear" {
   pre e1; pre e1
   unlink "$ST/e1.pre.json"
   [ "$(verdicts e1 "$CMD" "$CMD" "$CMD")" = "PPB" ]
 }
 
-@test "estado dañado: igual que antes (JSON roto reinicia, forma inválida bloquea)" {
+@test "invalid state: igual que antes (JSON roto reinicia, forma inválida bloquea)" {
   mkdir -p "$ST"; echo '{{ roto' > "$ST/e2.pre.json"
   [ "$(verdicts e2 "$CMD" "$CMD" "$CMD")" = "PPB" ]
   echo '[1]' > "$ST/e3.pre.json"
@@ -152,7 +152,7 @@ PY
   [ "$status" -eq 2 ]
 }
 
-@test "estado que no se puede escribir: bloquea y no repara permisos de propietaria" {
+@test "error al escribir el estado (boundary de permisos): bloquea y no repara permisos de propietaria" {
   [ "$(id -u)" -ne 0 ] || skip "root escribe igualmente"
   mkdir -p "$ST"; chmod 500 "$ST"
   run pre e4
@@ -160,7 +160,7 @@ PY
   [ "$(mode_of "$ST")" = "500" ]
 }
 
-@test "clave local borrada entre llamadas: la tercera idéntica sigue bloqueada" {
+@test "missing key: clave local borrada entre llamadas: la tercera idéntica sigue bloqueada" {
   pre k1; pre k1
   unlink "$HOME/.savia/guard-blocks.key"
   run pre k1
@@ -168,7 +168,7 @@ PY
   no_leak
 }
 
-@test "clave local dañada: usa una clave propia del estado y el veredicto no cambia" {
+@test "invalid key: usa una clave propia del estado y el veredicto no cambia" {
   mkdir -p "$HOME/.savia"; echo corta > "$HOME/.savia/guard-blocks.key"
   chmod 600 "$HOME/.savia/guard-blocks.key"
   [ "$(verdicts k2 "$CMD" '{"command":"pwd"}' "$CMD" "$CMD" "$CMD")" = "PPPPB" ]
@@ -208,4 +208,10 @@ PY
   run post m3
   [[ "$output" == *"repeating the exact same tool call"* ]]
   no_leak
+}
+
+@test "empty args y directorio nonexistent: nace cerrado y la tercera bloquea" {
+  [ ! -e "$ST" ]
+  [ "$(verdicts z1 "" "" "")" = "PPB" ]
+  [ "$(mode_of "$ST")" = "700" ]
 }
