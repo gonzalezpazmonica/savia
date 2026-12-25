@@ -181,16 +181,17 @@ limpio»); `scripts/dual-cli/codex_executor.py:273-279` (`succeeded/failed/unkno
 `RC0_NOT_VERIFIED`); `scripts/hecho-verificado.py:166-168` (SHA distinto no cuenta); `scripts/savia-control.py:16`
 (efecto PREPARED = `INDETERMINATE`); `scripts/lib/planning-completion.sh:66-76` (SE-444: `ausente`/`insuficiente`).
 Ficheros de `scripts/` que declaran o leen este contrato en main, medidos con
-`git grep -lE 'gate-result\.sh|gate_result_emit|gate-result: |gate-result-contract' -- scripts` (17):
+`git grep -lE 'gate-result\.sh|gate_result_emit|gate-result: |gate-result-contract' -- scripts` (19):
 
 - **Emisores** (15), que devuelven `clean/findings/unknown`: `confidentiality-scan.sh` (gate de confidencialidad de PR),
   `dependency-scan.sh`, `evals-paired-delta.py`, `evals-runner.sh`, `git-history-secret-scan.sh`,
   `iac-security-scan.sh`, `mcp-audit.sh`, `mcp-security-audit.sh`, `mobile-security-scan.sh`,
   `pre-push-security-gate.sh`, `prompt-security-scan.sh`, `security-audit-all.sh`, `security-scan.sh`,
   `trace-tamper-scan.py` y `vuln-scan.sh`.
-- **Lectores** (3), que no emiten resultado propio: `merge-sprint.sh` (invoca `confidentiality-scan.sh`),
-  `pr-plan-gates.sh` (exige `clean` al escaneo de confidencialidad) y
-  `validate-ci-local.sh` (compara los `unknown` con el baseline).
+- **Lectores** (4), que no emiten resultado propio: `merge-sprint.sh` (invoca `confidentiality-scan.sh`),
+  `pr-plan-gates.sh` (exige `clean` al escaneo de confidencialidad),
+  `validate-ci-local.sh` (compara los `unknown` con el baseline) y
+  `lint-dato-en-filtro.baseline` (lista base de un lint: solo cita una línea de `.claude/hooks/lib/gate-result.sh`).
 
 La orden casa por texto; un gate que siga el contrato sin nombrarlo no aparece. Por eso E2 se define sobre lo que la
 orden devuelva al implementarla, no sobre esta lista.

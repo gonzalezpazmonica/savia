@@ -6,11 +6,6 @@ L2-python-c	.claude/hooks/router-mode-dispatch.sh	DETECTED_MODE="$(python3 -c "i
 L2-python-c	.claude/hooks/scope-guard.sh	with open('$CRC_FILE') as f:
 L3-eval	projects/savia-vaults/scripts/e2e-test-dome.sh	if eval "$condition" 2>/dev/null; then
 L3-eval	scripts/agent-degradation-canary.sh	actual_output=$(eval "$cmd" 2>&1) || actual_exit=$?
-L2-python-c	scripts/agent-gate.sh	_py() { python3 -c "$@"; }
-L3-eval	scripts/agent-gate.sh	eval "$gcmd" >/dev/null 2>&1 || exit_code=$?
-L3-eval	scripts/agent-time-budget.sh	eval "$cmd"
-L3-eval	scripts/agent-time-budget.sh	score=$(eval "$score_cmd" 2>/dev/null)
-L3-shell-c	scripts/agent-time-budget.sh	timeout "$budget" bash -c "$cmd"
 L2-python-c	scripts/always-on/detectors/pr-stale-watch.sh	threshold = datetime.now(timezone.utc) - timedelta(hours=$HOURS_THRESHOLD)
 L2-python-c	scripts/audit-chain-append.sh	key = open('$KEY_FILE','rb').read().strip()
 L2-python-c	scripts/audit-chain-verify.sh	key = open('$KEY_FILE','rb').read().strip()
@@ -97,9 +92,6 @@ L3-shell-c	scripts/parallel-specs-orchestrator.sh	timeout "${MAX_RUNTIME_MINUTES
 L3-shell-c	scripts/pipeline-stage-runner.sh	if timeout "$TIMEOUT" bash -c "$COMMAND" >> "$STAGE_LOG" 2>&1; then
 L3-shell-c	scripts/poc-verify.sh	"$image" bash -c "$inner" > "$tmp_out" 2>&1
 L3-shell-c	scripts/poc-verify.sh	POC_VERIFY_POC="$poc_path" timeout "$timeout_secs" bash -c "$resolved" > "$tmp_out" 2>&1
-L2-python-c	scripts/priority/validate-spec-frontmatter.sh	expected=$(python3 -c "print(round(($value * $urgency) / max(1, $effort_score), 1))")
-L2-python-c	scripts/priority/validate-spec-frontmatter.sh	tolerance = expected * $TOLERANCE + 0.1
-L2-python-c	scripts/priority/validate-spec-frontmatter.sh	v, u, e, ps = $value, $urgency, $effort_score, $priority_score
 L3-eval	scripts/probe-devops.sh	eval "$(python3 - "$CFG_FILE" <<'PYEOF'
 L2-python-c	scripts/prompt-suggestion-engine.sh	data = json.load(open('$CANDIDATES'))
 L2-python-c	scripts/push-pr.sh	body=open('$BODY_FILE').read(); dr=$([[ "$DRAFT_PY" == "True" ]] && echo True || echo False)
@@ -140,7 +132,6 @@ L2-python-c	scripts/savia-enterprise.sh	with open('$MANIFEST') as f: d=json.load
 L2-python-c	scripts/savia-enterprise.sh	with open('$MANIFEST') as f: d=json.load(f)
 L2-python-c	scripts/savia-enterprise.sh	with open('$MANIFEST','w') as f: json.dump(d,f,indent=2)
 L2-python-c	scripts/savia-enterprise.sh	with open('$MANIFEST','w') as f: json.dump(d,f,indent=2)
-L2-python-c	scripts/savia-env.sh	r = d.get('results', {}).get('$task_type', {})
 L2-python-c	scripts/savia-goal.sh	d['updated_at'] = '${ts}'
 L2-python-c	scripts/savia-goal.sh	d['updated_at'] = '${ts}'
 L2-python-c	scripts/savia-goal.sh	d['updated_at'] = '${ts}'
@@ -162,20 +153,10 @@ L2-python-c	scripts/setup-opencode-permissions.sh	denys=$(python3 -c "import jso
 L2-python-c	scripts/setup-opencode-permissions.sh	perms=$(python3 -c "import json; d=json.load(open('$TARGET')); print(len(d.get('permissions',{}).get('allow',[])))" 2>/dev/null || echo "0")
 L2-python-c	scripts/setup-opencode-permissions.sh	perms=$(python3 -c "import json; d=json.load(open('$TARGET')); print(len(d.get('permissions',{}).get('allow',[])))" 2>/dev/null || echo "?")
 L3-eval	scripts/setup-savia-dual.sh	run() { if [[ $DRY_RUN -eq 1 ]]; then echo " + $*"; else eval "$*"; fi }
-L2-python-c	scripts/skill-quality-eval-all.sh	'block': $BLOCK_COUNT,
-L2-python-c	scripts/skill-quality-eval-all.sh	'cached': $CACHED_COUNT,
-L2-python-c	scripts/skill-quality-eval-all.sh	'date': '$(date +%Y-%m-%d)',
-L2-python-c	scripts/skill-quality-eval-all.sh	'error': $ERROR_COUNT,
-L2-python-c	scripts/skill-quality-eval-all.sh	'pass': $PASS_COUNT,
-L2-python-c	scripts/skill-quality-eval-all.sh	'total': $TOTAL,
-L2-python-c	scripts/skill-quality-eval-all.sh	'warn': $WARN_COUNT,
-L2-python-c	scripts/skill-quality-eval-all.sh	for r in '''$(printf '%s\n' "${RESULTS[@]}")'''.strip().split('\n'):
-L2-python-c	scripts/skill-quality-eval-all.sh	print(f'JSON written to $JSON_FILE')
 L2-python-c	scripts/skill-quality-eval-all.sh	printf "| BLOCK (<7.0) | %d | %.0f%% |\n" "$BLOCK_COUNT" "$(python3 -c "print(round($BLOCK_COUNT*100/$TOTAL))" 2>/dev/null || echo 0)"
 L2-python-c	scripts/skill-quality-eval-all.sh	printf "| ERROR | %d | %.0f%% |\n" "$ERROR_COUNT" "$(python3 -c "print(round($ERROR_COUNT*100/$TOTAL))" 2>/dev/null || echo 0)"
 L2-python-c	scripts/skill-quality-eval-all.sh	printf "| PASS (>=8.5) | %d | %.0f%% |\n" "$PASS_COUNT" "$(python3 -c "print(round($PASS_COUNT*100/$TOTAL))" 2>/dev/null || echo 0)"
 L2-python-c	scripts/skill-quality-eval-all.sh	printf "| WARN (7.0-8.4) | %d | %.0f%% |\n" "$WARN_COUNT" "$(python3 -c "print(round($WARN_COUNT*100/$TOTAL))" 2>/dev/null || echo 0)"
-L2-python-c	scripts/skill-quality-eval-all.sh	with open('$JSON_FILE', 'w') as f:
 L2-python-c	scripts/skill-quality-eval.sh	'messages': [{'role': 'user', 'content': '''${JUDGE_PROMPT//\'/\'\\\'\'}'''}]
 L2-python-c	scripts/skill-quality-eval.sh	d['gate'] = 'PASS' if computed >= $PASS_THRESHOLD else ('WARN' if computed >= $BLOCK_THRESHOLD else 'BLOCK')
 L2-python-c	scripts/skill-suggest.sh	d['consecutive_ignored'] = $consecutive
@@ -244,7 +225,6 @@ L3-eval	scripts/test-savia-confidentiality.sh	if eval "$2" >/dev/null 2>&1; then
 L3-eval	scripts/test-savia-flow-tasks.sh	eval "$2" >/dev/null 2>&1 && { PASS=$((PASS + 1)); echo -e "${GREEN}✅ $1${NC}"; } \
 L3-eval	scripts/test-savia-index.sh	if eval "$2" >/dev/null 2>&1; then PASS=$((PASS+1)); echo -e "${GREEN}✅ $1${NC}"
 L3-eval	scripts/test-savia-school.sh	if eval "$2" >/dev/null 2>&1; then PASS=$((PASS + 1)); echo -e "${GREEN}✅ $1${NC}"
-L3-eval	scripts/test-savia-travel.sh	if eval "$2" >/dev/null 2>&1; then PASS=$((PASS + 1)); echo -e "${GREEN}✅ $1${NC}"
 L3-eval	scripts/test-scale-optimizer.sh	check() { if eval "$1" > /dev/null 2>&1; then pass "$2"; else fail "$2"; fi; }
 L3-eval	scripts/test-scoring-intelligence.sh	check() { if eval "$1" >/dev/null 2>&1; then pass "$2"; else fail "$2"; fi }
 L3-eval	scripts/test-security-compliance.sh	if eval "$condition"; then
