@@ -91,8 +91,11 @@ WRITE_PATH_KEYS = ("filePath", "file_path", "path", "notebook_path")
 BASH_KEYS = {"command", "workdir", "timeout", "description", "run_in_background", "dangerouslyDisableSandbox"}
 # Profundidad con la que una búsqueda recursiva mira enlaces que entran en una cúpula.
 LINK_DEPTH = 3
-# Tope de entradas por directorio al buscar enlaces; un directorio mayor cuenta como que tiene uno.
+# Topes por directorio al buscar enlaces: entradas que hay que examinar (enlaces y directorios) y entradas
+# listadas en total. Un fichero normal no puede entrar en una cúpula y solo cuenta para el segundo; por encima de
+# cualquiera de los dos, el directorio cuenta como que tiene un enlace.
 MAX_ENTRIES = 5000
+MAX_LISTED = 100_000
 # Programas que mueven, borran o quitan permisos a lo que nombran (más `git mv/rm/clean/stash -u` y
 # `find -delete/-exec`, ver `destroys`): sobre un ancestro de una cúpula o del registro, se los llevan.
 DESTROYERS = {"mv", "rm", "rmdir", "unlink", "shred", "rename", "chmod", "chown", "chgrp", "chattr", "setfacl"}
@@ -264,29 +267,61 @@ def expand_glob(project: str, pattern: str) -> list[str] | None:
         cur, rest = ["/"], pattern[1:]
     else:
         cur, rest = [project], pattern
-    budget = 5000
+    budget, listed = MAX_ENTRIES, MAX_LISTED
     for seg in [s for s in rest.split("/") if s not in ("", ".")]:
         nxt: list[str] = []
         for base in cur:
             if "*" not in seg and "?" not in seg:
                 nxt.append(join(base, seg))
                 continue
-            for name in list_dir(base):
-                budget = max(0, budget - 1)
+            found = typed_entries(base, listed)
+            if found is None:
+                return None
+            for name, regular in found:
+                listed -= 1
+                budget -= 0 if regular else 1
                 if (not name.startswith(".") or seg.startswith(".")) and wildcard(seg, name):
                     nxt.append(join(base, name))
-                if budget == 0:
+                if budget <= 0 or listed <= 0:
                     return None
         cur = nxt
     return cur
 
 
+def typed_entries(d: str, limit: int) -> list[tuple[str, bool]] | None:
+    """`(nombre, es fichero normal)` de `d`, ordenado. `None` si tiene más de `limit` entradas o el listado
+    se corta a medias; `[]` si no se puede abrir."""
+    out: list[tuple[str, bool]] = []
+    try:
+        it = os.scandir(d)
+    except OSError:
+        return []
+    try:
+        with it:
+            for entry in it:
+                if len(out) >= limit:
+                    return None
+                out.append((entry.name, entry.is_file(follow_symlinks=False)))
+    except OSError:
+        return None
+    return sorted(out)
+
+
+def non_files(d: str) -> list[str] | None:
+    """Nombres de `d` que no son ficheros normales. `None` si se supera un tope o el listado se corta."""
+    found = typed_entries(d, MAX_LISTED)
+    if found is None:
+        return None
+    out = [name for name, regular in found if not regular]
+    return None if len(out) > MAX_ENTRIES else out
+
+
 def symlinks_into(root: str, target: str, depth: int) -> list[str] | None:
     """Enlaces bajo `root` (hasta `depth` niveles) cuyo destino cae en `target`. `None` si algún directorio
-    supera el tope de entradas: quien llama lo trata como que hay enlace (falla cerrado)."""
+    supera los topes: quien llama lo trata como que hay enlace (falla cerrado)."""
     out: list[str] = []
-    names = list_dir(root)
-    if len(names) > MAX_ENTRIES:
+    names = non_files(root)
+    if names is None:
         return None
     for name in names:
         p = join(root, name)

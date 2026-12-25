@@ -44,7 +44,7 @@
 // sigue en deny y la concesión caduca a medianoche.
 
 import {
-  chmodSync, closeSync, fstatSync, futimesSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync,
+  chmodSync, closeSync, fstatSync, futimesSync, lstatSync, mkdirSync, opendirSync, openSync, readdirSync,readFileSync, readlinkSync, readSync, realpathSync,
   statSync, unlinkSync, writeSync, fchmodSync, constants as fsc,
 } from "node:fs"
 import { createHash } from "node:crypto"
@@ -161,6 +161,7 @@ const BASH_KEYS = new Set(["command", "workdir", "timeout", "description", "run_
 const LINK_DEPTH = 3
 // Tope de entradas por directorio al buscar enlaces; un directorio mayor cuenta como que tiene uno.
 const MAX_ENTRIES = 5000
+const MAX_LISTED = 100_000
 // Programas que mueven, borran o quitan permisos a lo que nombran (más `git mv/rm/clean/stash -u` y
 // `find -delete/-exec`, ver `destroys`): sobre un ancestro de una cúpula o del registro, se los llevan.
 const DESTROYERS = new Set(["mv", "rm", "rmdir", "unlink", "shred", "rename", "chmod", "chown", "chgrp", "chattr", "setfacl"])
@@ -371,7 +372,8 @@ function expandGlob(project: string, pattern: string): string[] | null {
     cur = [project]
     rest = pattern
   }
-  let budget = 5000
+  let budget = MAX_ENTRIES
+  let listed = MAX_LISTED
   for (const seg of rest.split("/").filter((s) => s !== "" && s !== ".")) {
     const next: string[] = []
     for (const base of cur) {
@@ -379,10 +381,13 @@ function expandGlob(project: string, pattern: string): string[] | null {
         next.push(join(base, seg))
         continue
       }
-      for (const name of listDir(base)) {
-        budget = Math.max(0, budget - 1)
+      const found = typedEntries(base, listed)
+      if (found === null) return null
+      for (const [name, regular] of found) {
+        listed -= 1
+        if (!regular) budget -= 1
         if ((!name.startsWith(".") || seg.startsWith(".")) && wildcard(seg, name)) next.push(join(base, name))
-        if (budget === 0) return null
+        if (budget <= 0 || listed <= 0) return null
       }
     }
     cur = next
@@ -398,11 +403,42 @@ function isDir(p: string): boolean {
   }
 }
 
-/** Enlaces bajo `root` cuyo destino cae en `target`; `null` si un directorio supera el tope (cuenta como que hay). */
+/** `[nombre, es fichero normal]` de `d`, ordenado; `null` si tiene más de `limit` entradas o el listado se corta;
+ * `[]` si no se puede abrir. */
+function typedEntries(d: string, limit: number): [string, boolean][] | null {
+  let dir
+  try {
+    dir = opendirSync(d)
+  } catch {
+    return []
+  }
+  const out: [string, boolean][] = []
+  try {
+    for (let e = dir.readSync(); e !== null; e = dir.readSync()) {
+      if (out.length >= limit) return null
+      out.push([e.name, e.isFile()])
+    }
+  } catch {
+    return null
+  } finally {
+    dir.closeSync()
+  }
+  return out.sort((a, b) => (a[0] < b[0] ? -1 : 1))
+}
+
+/** Nombres de `d` que no son ficheros normales; `null` si se supera un tope o el listado se corta. */
+function nonFiles(d: string): string[] | null {
+  const found = typedEntries(d, MAX_LISTED)
+  if (found === null) return null
+  const out = found.filter(([, regular]) => !regular).map(([name]) => name)
+  return out.length > MAX_ENTRIES ? null : out
+}
+
+/** Enlaces bajo `root` cuyo destino cae en `target`; `null` si un directorio supera los topes (cuenta como que hay). */
 function symlinksInto(root: string, target: string, depth: number): string[] | null {
   const out: string[] = []
-  const names = listDir(root)
-  if (names.length > MAX_ENTRIES) return null
+  const names = nonFiles(root)
+  if (names === null) return null
   for (const name of names) {
     const p = join(root, name)
     if (isLink(p)) {

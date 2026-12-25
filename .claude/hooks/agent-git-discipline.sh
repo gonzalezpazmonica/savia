@@ -38,7 +38,16 @@ if [[ "${SAVIA_SCRUB_ENV:-}" == "1" ]]; then
   fi
 fi
 
-NORMALIZED=$(echo "$COMMAND" | sed 's/^[[:space:]]*//')
+# El texto que se busca o se imprime no es una orden: se enmascara solo cuando nada de la orden puede
+# ejecutarlo ni guardarlo (scripts/lib/mask_inert_args.py). Si el filtro falta o falla, se juzga la orden entera.
+JUDGED="$COMMAND"
+if [[ "$COMMAND" == *[\"\'\\]* ]]; then
+  MASKER="$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/mask_inert_args.py"
+  if MASKED=$(printf '%s' "$COMMAND" | timeout 5 python3 -I "$MASKER" 2>/dev/null) && [[ -n "$MASKED" ]]; then
+    JUDGED="$MASKED"
+  fi
+fi
+NORMALIZED=$(echo "$JUDGED" | sed 's/^[[:space:]]*//')
 
 # Ancla de inicio de orden: principio de línea, separador (; & |), subshell ( o $(,
 # espacios y prefijos que no cambian la orden (VAR=x, env, command, sudo, nohup, time, exec).
