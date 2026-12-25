@@ -1,0 +1,211 @@
+#!/usr/bin/env bats
+# tests/test-repeat-tool-guard-privacy.bats — el contador de repeticiones no guarda órdenes en claro.
+# Ref: docs/specs/SE-445-autonomous-execution-safeguards.spec.md
+# Datos inventados; HOME y estado en el directorio temporal del test.
+
+setup() {
+  set -uo pipefail
+  REAL_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+  GUARD="$REAL_ROOT/scripts/repeat-tool-guard.py"
+  export HOME="$BATS_TEST_TMPDIR/home"
+  unset SAVIA_GUARD_BLOCKS_KEY
+  ST="$BATS_TEST_TMPDIR/out/loop-guard"
+  TOKEN="tok-inventado-7f3a9c"
+  CMD="{\"command\":\"deploy --key $TOKEN\"}"
+  mkdir -p "$HOME"
+}
+
+teardown() {
+  chmod -R u+rwx "$BATS_TEST_TMPDIR" 2>/dev/null || true
+}
+
+pre() { # session [args]
+  local args="$CMD"
+  [ "$#" -ge 2 ] && args="$2"
+  python3 "$GUARD" --mode pre --session "$1" --tool Bash --args "$args" --state-dir "$ST"
+}
+post() { python3 "$GUARD" --session "$1" --tool Bash --args "$CMD" --turn t1 --state-dir "$ST"; }
+
+verdicts() { # session args... → P (pasa) o B (bloquea) por llamada
+  local s="$1" a out=""; shift
+  for a in "$@"; do
+    if pre "$s" "$a" >/dev/null 2>&1; then out+=P; else out+=B; fi
+  done
+  echo "$out"
+}
+
+no_leak() { # ni el token ni la orden en ningún fichero del estado
+  if grep -rqaF -e "$TOKEN" -e "deploy --key" "$ST"; then return 1; fi
+}
+
+mode_of() { stat -c %a "$1"; }
+
+legacy() { # fichero count → estado del formato antiguo (orden en claro, 664)
+  mkdir -p "$ST"
+  python3 - "$1" "$2" "$CMD" <<'PY'
+import json, sys, time
+path, count, cmd = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+canon = json.dumps(json.loads(cmd), sort_keys=True, separators=(",", ":"))
+chain = {"tool": "Bash", "canonical": canon, "count": count, "ts": time.time()}
+json.dump({"-": chain, "otro-agente": dict(chain)}, open(path, "w"))
+PY
+  chmod 664 "$1"; chmod 775 "$ST"
+}
+
+@test "modo pre: ni la orden ni el token quedan en el estado" {
+  pre s1; pre s1
+  run pre s1
+  [ "$status" -eq 2 ]
+  no_leak
+}
+
+@test "modo post: ni la orden ni el token quedan en el estado" {
+  post s2; post s2; post s2
+  no_leak
+}
+
+@test "el mensaje de bloqueo no cita la orden (es lo que el plugin copia a su registro)" {
+  pre s3; pre s3
+  run pre s3
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOQUEADO"* && "$output" == *"Handback"* ]]
+  [[ "$output" != *"$TOKEN"* && "$output" != *"deploy --key"* ]]
+}
+
+@test "lo guardado es un HMAC con la clave local, no un hash sin clave" {
+  pre s4
+  [ "$(mode_of "$HOME/.savia/guard-blocks.key")" = "600" ]
+  python3 - "$ST/s4.pre.json" "$HOME/.savia/guard-blocks.key" "$CMD" <<'PY'
+import hashlib, hmac, json, sys
+state, key = json.load(open(sys.argv[1])), open(sys.argv[2]).read().strip().encode()
+canon = json.dumps({"command": json.loads(sys.argv[3])["command"]}, sort_keys=True, separators=(",", ":"))
+assert state["-"]["fp"] == hmac.new(key, canon.encode(), hashlib.sha256).hexdigest(), state
+assert state["-"]["fp"] != hashlib.sha256(canon.encode()).hexdigest()
+PY
+}
+
+@test "directorio 700 y ficheros 600 al nacer, con umask 002" {
+  umask 002
+  pre s5; post s5
+  [ "$(mode_of "$ST")" = "700" ]
+  [ -f "$ST/s5.pre.lock" ]
+  for f in "$ST"/*; do [ "$(mode_of "$f")" = "600" ]; done
+}
+
+@test "los ya existentes con permisos abiertos se cierran al escribir" {
+  legacy "$ST/s6.pre.json" 1
+  echo '{}' > "$ST/vieja.json"; : > "$ST/s6.pre.lock"
+  chmod 664 "$ST/vieja.json" "$ST/s6.pre.lock"
+  pre s6
+  [ "$(mode_of "$ST")" = "700" ]
+  for f in "$ST"/*; do [ "$(mode_of "$f")" = "600" ]; done
+}
+
+@test "no escribe a través de un enlace: lock" {
+  mkdir -p "$ST"; echo intacto > "$BATS_TEST_TMPDIR/diana"
+  ln -s "$BATS_TEST_TMPDIR/diana" "$ST/s7.pre.lock"
+  run pre s7
+  [ "$status" -eq 2 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/diana")" = "intacto" ]
+}
+
+@test "no escribe a través de un enlace: temporal y estado" {
+  mkdir -p "$ST"; echo '{}' > "$BATS_TEST_TMPDIR/diana"
+  ln -s "$BATS_TEST_TMPDIR/diana" "$ST/s8.pre.json.tmp"
+  ln -s "$BATS_TEST_TMPDIR/diana" "$ST/s8.pre.json"
+  pre s8
+  [ "$(cat "$BATS_TEST_TMPDIR/diana")" = "{}" ]
+  [ ! -L "$ST/s8.pre.json" ]
+}
+
+@test "no escribe a través de un enlace: directorio de estado" {
+  mkdir -p "$BATS_TEST_TMPDIR/ajeno" "$(dirname "$ST")"
+  ln -s "$BATS_TEST_TMPDIR/ajeno" "$ST"
+  run pre s9
+  [ "$status" -eq 2 ]
+  post s9
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/ajeno")" ]
+}
+
+@test "secuencias: el veredicto es el de siempre" {
+  a='{"command":"ls /tmp"}'; b='{"command":"pwd"}'
+  [ "$(verdicts q1 "$a" "$a" "$a" "$a")" = "PPBB" ]
+  [ "$(verdicts q2 "$a" "$a" "$b" "$a" "$a" "$a")" = "PPPPPB" ]
+  [ "$(verdicts q3 '{"command":"ls  /tmp","description":"x"}' '{"command":"ls /tmp "}' '{"command":"ls /tmp","timeout":9}')" = "PPB" ]
+  [ "$(verdicts q4 "" "" "")" = "PPB" ]
+  out=""
+  for s in qa qb qa qb qa qb; do out+="$(verdicts "$s" "$a")"; done
+  [ "$out" = "PPPPBB" ]
+}
+
+@test "estado ausente: la cadena empieza de cero y vuelve a bloquear" {
+  pre e1; pre e1
+  unlink "$ST/e1.pre.json"
+  [ "$(verdicts e1 "$CMD" "$CMD" "$CMD")" = "PPB" ]
+}
+
+@test "estado dañado: igual que antes (JSON roto reinicia, forma inválida bloquea)" {
+  mkdir -p "$ST"; echo '{{ roto' > "$ST/e2.pre.json"
+  [ "$(verdicts e2 "$CMD" "$CMD" "$CMD")" = "PPB" ]
+  echo '[1]' > "$ST/e3.pre.json"
+  run pre e3
+  [ "$status" -eq 2 ]
+}
+
+@test "estado que no se puede escribir: bloquea y no repara permisos de propietaria" {
+  [ "$(id -u)" -ne 0 ] || skip "root escribe igualmente"
+  mkdir -p "$ST"; chmod 500 "$ST"
+  run pre e4
+  [ "$status" -eq 2 ]
+  [ "$(mode_of "$ST")" = "500" ]
+}
+
+@test "clave local borrada entre llamadas: la tercera idéntica sigue bloqueada" {
+  pre k1; pre k1
+  unlink "$HOME/.savia/guard-blocks.key"
+  run pre k1
+  [ "$status" -eq 2 ]
+  no_leak
+}
+
+@test "clave local dañada: usa una clave propia del estado y el veredicto no cambia" {
+  mkdir -p "$HOME/.savia"; echo corta > "$HOME/.savia/guard-blocks.key"
+  chmod 600 "$HOME/.savia/guard-blocks.key"
+  [ "$(verdicts k2 "$CMD" '{"command":"pwd"}' "$CMD" "$CMD" "$CMD")" = "PPPPB" ]
+  [ "$(mode_of "$ST/.key")" = "600" ]
+  no_leak
+}
+
+@test "sin ninguna clave: no guarda nada de la orden y frena antes, nunca después" {
+  mkdir -p "$HOME/.savia" "$ST"; echo corta > "$HOME/.savia/guard-blocks.key"
+  echo corta > "$ST/.key"; chmod 600 "$HOME/.savia/guard-blocks.key" "$ST/.key"
+  [ "$(verdicts k3 "$CMD" '{"command":"pwd"}' '{"command":"id"}')" = "PPB" ]
+  no_leak
+  python3 -c "import json; assert 'fp' not in json.load(open('$ST/k3.pre.json'))['-']"
+}
+
+@test "formato antiguo: la tercera idéntica se bloquea y la orden desaparece" {
+  legacy "$ST/m1.pre.json" 2
+  run pre m1
+  [ "$status" -eq 2 ]
+  no_leak
+}
+
+@test "formato antiguo: una llamada distinta no se bloquea" {
+  legacy "$ST/m2.pre.json" 2
+  run pre m2 '{"command":"pwd"}'
+  [ "$status" -eq 0 ]
+  no_leak
+}
+
+@test "formato antiguo en modo post: la cuenta sigue" {
+  mkdir -p "$ST"
+  python3 - "$ST/m3.json" "$CMD" <<'PY'
+import json, sys
+canon = json.dumps(json.loads(sys.argv[2]), sort_keys=True, separators=(",", ":"))
+json.dump({"m3:::t1": {"turn": "t1", "tool": "Bash", "canonical": canon, "count": 2}}, open(sys.argv[1], "w"))
+PY
+  run post m3
+  [[ "$output" == *"repeating the exact same tool call"* ]]
+  no_leak
+}
