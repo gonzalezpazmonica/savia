@@ -441,7 +441,7 @@ copia() {
 
 @test "solo lectura (block): las herramientas de escritura bloquean y en full pasan" {
   local tool json
-  for tool in Write Edit MultiEdit apply_patch create_file modify_file; do
+  for tool in Write Edit MultiEdit NotebookEdit apply_patch create_file modify_file; do
     json="{\"tool_name\":\"$tool\",\"tool_input\":{\"file_path\":\"a\"}}"
     run env SAVIA_PERMISSION_MODE=read-only bash "$HOOK" <<< "$json"
     echo "$tool read-only → $status"

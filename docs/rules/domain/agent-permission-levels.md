@@ -136,12 +136,16 @@ Los niveles declarados se refuerzan en **código** (policy as code), no por
 promesa al modelo, mediante el hook `permission-mode-gate.sh` (PreToolUse):
 
 - `SAVIA_PERMISSION_MODE=read-only` → deniega (exit 2) las tools de escritura
-  `Write`, `Edit`, `MultiEdit` y, en Bash, **todo lo que no esté en la lista de
+  `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, `apply_patch`, `create_file`,
+  `modify_file` y, en Bash, **todo lo que no esté en la lista de
   consultas** (`scripts/lib/readonly_command_judge.py`): ficheros y texto
   (`ls`, `cat`, `grep`, `rg`, `find` sin `-exec`/`-delete`…), consultas de
   `git` y de `gh`. Opción desconocida o línea que no se puede analizar: bloqueo.
   Es el único juez de las órdenes de Bash, sin segundo filtro: si falta, falla,
-  está vacío o cortado, o no responde a tiempo, el hook bloquea.
+  está vacío o cortado, o no responde a tiempo, el hook bloquea; para pasar, el
+  juez tiene que salir con 0 y escribir el testigo `CONSULTA`.
+  El registro actual (`Edit|Write|Bash`) no envía `NotebookEdit` ni `MultiEdit`
+  al hook: en una sesión de Claude Code esas dos todavía no se bloquean.
   La lista, sus límites y cómo ampliarla (con prueba y por PR) están en SE-354.
 - `SAVIA_PERMISSION_MODE=full` (default) → sin cambios de comportamiento.
 

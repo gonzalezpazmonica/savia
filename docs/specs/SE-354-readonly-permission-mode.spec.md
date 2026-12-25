@@ -189,7 +189,9 @@ Sustituye, para `Bash`, al enfoque de lista de órdenes prohibidas del §Diseño
 
 ### Qué pasa
 
-El juez es el único que decide sobre `Bash`: la tabla es lo que admite el hook. El hook solo deja pasar la orden si el juez sale con 0 y escribe exactamente el testigo `CONSULTA`. Si el juez falta, falla, sale con un código que no conoce, sale con 0 sin el testigo (fichero vacío o cortado) o no responde en 4 s, el hook bloquea.
+El juez es el único que decide sobre `Bash`: la tabla es lo que admite el hook. El hook solo deja pasar la orden si el juez sale con 0 y escribe exactamente el testigo `CONSULTA` (los saltos de línea finales no cuentan). Si el juez falta, falla, sale con un código que no conoce, sale con 0 sin el testigo (fichero vacío o cortado) o no responde en 4 s, el hook bloquea.
+
+Aparte de `Bash`, el hook bloquea por nombre `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, `apply_patch`, `create_file` y `modify_file`.
 
 | Grupo | Órdenes | Opciones |
 |---|---|---|
@@ -217,5 +219,5 @@ Una entrada en el juez, su caso que pasa y sus casos negativos en `tests/test-se
 - **No es un aislamiento.** Juzga el texto de la orden; no ejecuta ni vigila procesos.
 - **La configuración ya existente manda.** Alias y funciones del perfil de shell, `PATH`, variables de entorno y la configuración de git, gh o rg de la máquina o del repositorio consultado pueden hacer que una consulta de la lista ejecute un programa. La sesión no puede crearlas desde `Bash`, pero no se comprueban. No usar este modo como defensa frente a un repositorio no fiable.
 - `git status` puede refrescar el índice; las consultas de `gh` y `git remote show` usan la red.
-- Solo cubre lo que el registro de hooks le envía: otras herramientas (MCP, p. ej.) quedan fuera, y OpenCode no tiene port (ver la enmienda PROPOSED de arriba, E6).
+- Solo cubre lo que el registro de hooks le envía. El matcher de `.claude/settings.json` es `Edit|Write|Bash`, de nombres exactos: en una sesión de Claude Code, **`NotebookEdit` no llega al hook y no se bloquea** (tampoco `MultiEdit`) hasta que se amplíe ese registro. Otras herramientas (MCP, p. ej.) quedan fuera, y OpenCode no tiene port (ver la enmienda PROPOSED de arriba, E6).
 - Se bloquean consultas legítimas habituales: `git fetch`, `gh api`, scripts del repositorio (`bash scripts/…`), `awk`, `curl`, `for`/`if` y cualquier orden con `$(…)` o variables propias.
