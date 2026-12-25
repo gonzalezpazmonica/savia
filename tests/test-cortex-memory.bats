@@ -1033,6 +1033,26 @@ aviso_de() { printf %s "$output" | python3 -c 'import json,sys;print(json.load(s
   [ ! -e "$STATE/avisadas-version" ]
 }
 
+# La lista se contesta sin terminal atendido: pedirla no puede quedarse sin respuesta.
+@test "versión sin comprobar: qué recuerdas avisa en escritorio, editor y sin atención" {
+  export CLAUDE_CODE_EXECPATH=/opt/claude/versions/9.9.9
+  local i=0 m
+  for m in "claude-desktop 1 ¿qué recuerdas?" "claude-vscode 1 que recuerdas" "cli 0 ¿Qué recuerdas?" \
+    "claude-desktop 1 ¿qué recuerdas?¿qué recuerdas?"; do
+    i=$((i + 1))
+    read -r entrada atencion texto <<<"$m"
+    CLAUDE_CODE_ENTRYPOINT="$entrada" CLAUDE_CODE_SESSION_ATTENDED="$atencion" mensaje "s$i" "hola"
+    [ -z "$output" ]
+    CLAUDE_CODE_ENTRYPOINT="$entrada" CLAUDE_CODE_SESSION_ATTENDED="$atencion" mensaje "s$i" "$texto"
+    [[ "$(aviso_de)" == *"no está comprobada"* ]]
+    [[ "$output" != *'"block"'* ]]
+    CLAUDE_CODE_ENTRYPOINT="$entrada" CLAUDE_CODE_SESSION_ATTENDED="$atencion" mensaje "s$i" "$texto"
+    [ -z "$output" ]
+  done
+  CLAUDE_CODE_ENTRYPOINT=claude-desktop mensaje s9 "<aviso>¿qué recuerdas?</aviso>"
+  [ -z "$output" ]
+}
+
 @test "consola corriente: el estado dice que la configuración está encendida y qué falta por saber" {
   unset CLAUDE_CODE_EXECPATH
   run python3 "$ADAPTER" status
