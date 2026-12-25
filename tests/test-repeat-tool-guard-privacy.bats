@@ -210,6 +210,22 @@ PY
   no_leak
 }
 
+@test "una llamada recorre el directorio de estado una sola vez, en pre y en post" {
+  pre w1; post w1
+  python3 - "$GUARD" "$ST" <<'PY'
+import os, runpy, sys
+guard, st = sys.argv[1], sys.argv[2]
+sys.path.insert(0, os.path.dirname(guard))
+real, seen = os.scandir, []
+os.scandir = lambda p=".": (seen.append(os.fspath(p)), real(p))[1]
+for extra in (["--mode", "pre"], ["--turn", "t1"]):
+    seen.clear()
+    sys.argv = [guard, "--session", "w1", "--tool", "Read", "--args", "{}", "--state-dir", st, *extra]
+    assert runpy.run_path(guard)["main"]() == 0
+    assert seen.count(st) == 1, (extra, seen)
+PY
+}
+
 @test "empty args y directorio nonexistent: nace cerrado y la tercera bloquea" {
   [ ! -e "$ST" ]
   [ "$(verdicts z1 "" "" "")" = "PPB" ]
