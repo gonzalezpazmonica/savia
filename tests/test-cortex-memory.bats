@@ -968,6 +968,17 @@ sigue_encendida() { grep -q '"enabled": true' "$STATE/config.json"; }
   [ "$SECONDS" -le 5 ]
 }
 
+@test "large: miles de espacios o saltos de línea delante no frenan el mensaje" {
+  local relleno
+  for relleno in "$(printf '%16000s' '')" "$(printf '\n%.0s' $(seq 1 16000))x"; do
+    SECONDS=0
+    mensaje s1 "${relleno%x}hola"
+    [ "$status" -eq 0 ]
+    [ "$SECONDS" -le 5 ]
+    sigue_encendida
+  done
+}
+
 # ── Versión de Claude Code sin comprobar ─────────────────────────────────────
 
 aviso_de() { printf %s "$output" | python3 -c 'import json,sys;print(json.load(sys.stdin)["systemMessage"])'; }
