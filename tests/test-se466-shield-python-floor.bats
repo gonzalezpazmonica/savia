@@ -75,7 +75,8 @@ assert_nothing_done() {
   [[ "$output" == *"Qué hacer"* ]]
   [[ "$output" != *"instalado y operativo"* ]]
   [[ "$output" != *"[2/6]"* ]]
-  ! grep -qE '^(pip|ollama|winget|brew|curl) |^python3 -m ' "$CALLS"
+  # «! grep» a mitad de función no la hace fallar (set -e ignora las negadas).
+  if grep -qE '^(pip|ollama|winget|brew|curl) |^python3 -m ' "$CALLS"; then return 1; fi
   [ -z "$(ls -A "$WORK/home")" ]
 }
 
@@ -117,7 +118,7 @@ assert_nothing_done() {
 @test "el lock de Shield se genera para Python 3.11 y no conserva ramas anteriores" {
   lock="$ROOT/scripts/requirements/shield-presidio.lock.txt"
   grep -q -- '--python-version 3.11 --generate-hashes' "$lock"
-  ! grep -qE "python_full_version < '3\.(10|11)'" "$lock"
+  if grep -qE "python_full_version < '3\.(10|11)'" "$lock"; then return 1; fi
 }
 
 # ── Instalador ────────────────────────────────────────────────────────────────
@@ -154,7 +155,7 @@ assert_nothing_done() {
   run_setup
   [ "$status" -eq 0 ]
   grep -q '^python3 -m pip install --require-hashes -r .*shield-presidio.lock.txt' "$CALLS"
-  ! grep -q '^pip ' "$CALLS"
+  if grep -q '^pip ' "$CALLS"; then return 1; fi
   [[ "$output" == *"Presidio instalado"* ]]
   [[ "$output" == *"instalado y operativo"* ]]
 }
@@ -167,7 +168,7 @@ assert_nothing_done() {
   [[ "$output" == *"No se pudo instalar Presidio"* ]]
   [[ "$output" != *"OK"*" Presidio instalado"* ]]
   [[ "$output" != *"instalado y operativo"* ]]
-  ! grep -q 'spacy download' "$CALLS"
+  if grep -q 'spacy download' "$CALLS"; then return 1; fi
 }
 
 @test "boundary: filelock 4.3.0 exacto pasa el mínimo" {
