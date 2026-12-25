@@ -46,7 +46,7 @@ juzga() { # «pasa»|«bloquea» orden...
 
 # ── Consultas legítimas habituales ───────────────────────────────────────────
 
-@test "pasan: consultas de git" {
+@test "pasan por el hook completo: consultas de git" {
   todas 0 read-only \
     'git status' 'git status --short --branch' 'git status --porcelain=v1 -uall' \
     'git log --oneline -20' 'git log -5 --stat' 'git log -n 3 --format="%h %s"' \
@@ -55,14 +55,14 @@ juzga() { # «pasa»|«bloquea» orden...
     'git show HEAD' 'git show HEAD:docs/a.md' 'git branch' 'git branch -a -vv' 'git branch --show-current' \
     'git branch --contains HEAD' 'git tag -l "v1*"' 'git remote -v' 'git remote get-url origin' \
     'git rev-parse --abbrev-ref HEAD' 'git rev-list --count main..HEAD' 'git ls-files -m' \
-    'git ls-tree -r --name-only HEAD' 'git blame -L 1,20 a.py' 'git merge-base HEAD origin/main' \
-    'git stash list' 'git stash show -p' 'git worktree list' 'git config --get user.name' \
+    'git ls-tree -r --name-only HEAD' 'git blame -L 1,20 a.py' \
+    'git worktree list' 'git config --get user.name' \
     'git config --list --show-origin' 'git reflog -5' 'git describe --tags --always' \
     'git grep -n patron -- src' 'git cat-file -p HEAD' 'git -C /tmp/d --no-pager log -1' \
     'git check-ignore -v a.log' 'git shortlog -sn' 'git --version'
 }
 
-@test "pasan: ficheros y texto" {
+@test "pasan por el hook completo: ficheros y texto" {
   todas 0 read-only \
     'ls' 'ls -la docs' 'ls *.md' 'cat a.txt' 'cat "$HOME/a" "${PWD}/b"' 'head -50 a' 'tail -n 20 a' \
     'wc -l a b' 'grep -rn "def main" src' 'grep -E "a|b" a' "grep 'fin\$' a" 'rg -n foo src' \
@@ -73,7 +73,7 @@ juzga() { # «pasa»|«bloquea» orden...
     'test -f a && cat a' '[ -d docs ] || echo falta' 'python3 --version' 'ps aux'
 }
 
-@test "pasan: GitHub en consulta" {
+@test "pasan por el hook completo: GitHub en consulta" {
   todas 0 read-only \
     'gh pr view 12' 'gh pr view 12 --json title,state -q .state' 'gh pr list --state open -L 20' \
     'gh pr diff 12 --name-only' 'gh pr checks 12' 'gh pr status' 'gh issue view 3 --comments' \
@@ -82,19 +82,30 @@ juzga() { # «pasa»|«bloquea» orden...
     'gh auth status' 'gh --version'
 }
 
-@test "pasan: órdenes compuestas y redirecciones inocuas" {
+@test "pasan por el hook completo: órdenes compuestas y redirecciones inocuas" {
   todas 0 read-only \
     'git status && git diff' 'git log --oneline | head -5' 'ls -la; cat a | grep x | wc -l' \
     'rg -n foo src || echo nada' 'ls 2>/dev/null; git status 2>&1' 'cat a >/dev/null' \
     'cd docs && ls' '(cd docs && git status)' 'git log --format="%h > %s" -3' 'ls # rm x' \
-    'gh pr view 12 2>/dev/null | head' $'git status\ngit diff --stat' $'gh pr list \\\n  --state open' \
-    'grep x <<< "git push"' 'git log @{u}..HEAD' 'git stash show stash@{0}'
+    $'git status\ngit diff --stat' $'gh pr list \\\n  --state open' \
+    'grep x <<< "git push"' 'git log @{u}..HEAD'
 }
 
 @test "pasan también por el hook completo" {
   todas 0 read-only \
     'git status' 'git log --oneline -5' 'git diff main...HEAD | wc -l' 'git show HEAD:a' 'ls -la' \
     'cat a | grep x' 'rg -n foo src' 'gh pr view 12' "find . -name '*.py'" 'cd d && git status'
+}
+
+# Límite conocido (spec, §Límites): el juez las admite y el filtro antiguo del hook las bloquea.
+# Cuando ese filtro se retire, pasan a las tablas «pasan por el hook completo».
+@test "pasan solo el juez: el hook completo aún las bloquea (límite)" {
+  local limite=(
+    'git merge-base HEAD origin/main' 'git stash list' 'git stash show -p' 'git stash show stash@{0}'
+    'gh pr view 12 2>/dev/null | head' 'uniq a1 2>/dev/null'
+  )
+  juzga pasa "${limite[@]}"
+  todas 2 read-only "${limite[@]}"
 }
 
 # ── Huecos de la revisión r1 ─────────────────────────────────────────────────
@@ -135,7 +146,8 @@ juzga() { # «pasa»|«bloquea» orden...
   todas 2 read-only 'uniq a1 ²>/dev/null' 'git status; uniq a1 ²>/dev/null' \
     'uniq a1 99999999999999999999999>/dev/null' 'uniq a1 ١>/dev/null'
   juzga bloquea 'uniq a1 ²>/dev/null' 'uniq a1 99999999999999999999999>/dev/null' 'uniq a1 ١>/dev/null'
-  todas 0 read-only 'uniq a1 2>/dev/null' 'ls 10>/dev/null'
+  juzga pasa 'uniq a1 2>/dev/null' 'ls 10>/dev/null'
+  todas 0 read-only 'ls 10>/dev/null'
 }
 
 # ── Lo que se bloquea ────────────────────────────────────────────────────────

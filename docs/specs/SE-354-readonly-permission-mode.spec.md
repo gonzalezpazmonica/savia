@@ -188,6 +188,8 @@ Sustituye, para `Bash`, al enfoque de lista de órdenes prohibidas del §Diseño
 
 ### Qué pasa
 
+La tabla es lo que admite el juez. El hook completo aplica además el filtro antiguo, que todavía bloquea algunas de estas consultas (ver Límites).
+
 | Grupo | Órdenes | Opciones |
 |---|---|---|
 | Ficheros y texto | `ls cat head tail wc grep egrep fgrep cut tr nl paste comm rev tac column diff cmp stat du df basename dirname realpath readlink pwd cd echo sleep true false : which type jq whoami id uname ps sha256sum sha1sum md5sum od` | cualquiera (ninguna escribe ni ejecuta) |
